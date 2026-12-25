@@ -11,6 +11,13 @@ This is not an Anthropic product, and Anthropic does not endorse it.
 rely on them alone for payments, contracts, deadlines or safety. This is not
 legal advice.
 
+## Download
+
+Get the zip for your system from
+[Releases](https://github.com/MShokry/ProjectManager/releases): `windows`, `mac-apple`
+(M1 and later) or `mac-intel`. It holds the program, sample documents and a guide in
+Arabic. Later versions are offered inside the program.
+
 ## Requirements
 
 - macOS, or Windows (see [Windows status](#windows-status)).

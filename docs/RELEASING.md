@@ -1,15 +1,14 @@
 # Releasing ProjectManager
 
-Two repositories: the code is in `MShokry/ProjectManager` (private). People download from
-`MShokry/projectmanager-app` (public, releases only, no code). A private repository cannot
-serve downloads or updates to other people.
+Everything is in one public repository, `MShokry/ProjectManager`: the code, and under
+Releases the programs. People download from there and updates come from there.
 
 Go is not on PATH here. In every new terminal, first:
 `export PATH="$HOME/sdk/go1.27.5/bin:$PATH"`
 
 ## Set up once
 
-1. On github.com create the **public** repository `projectmanager-app`, with a README.
+1. The repository must be public, or nobody else can download or update.
 2. In the project folder run `go run ./cmd/pmrelease keygen`. The private key goes to
    `~/.projectmanager-release/signing.key`; the public key goes into
    `internal/update/release.json`.
@@ -22,12 +21,12 @@ Go is not on PATH here. In every new terminal, first:
 
 ## Publish each version
 
-1. Commit everything. Write the notes in a text file outside the project, for example
+1. Commit everything and push. Write the notes in a text file outside the project, for example
    `~/Desktop/notes.txt`: a few plain lines that users will read.
 2. `scripts/release.sh 0.3.1 ~/Desktop/notes.txt` (a higher number each time, without `v`).
    It tests, builds, signs the list of files, and uploads nothing.
 3. `scripts/package.sh 0.3.1` makes the three zip files for people.
-4. On github.com, `projectmanager-app`, Releases, Draft a new release: tag `v0.3.1`, the
+4. On github.com, `ProjectManager`, Releases, Draft a new release: tag `v0.3.1`, the
    notes, and drop in every file of `dist/release/0.3.1/`. Publish it as the latest release.
    The five files `pm-*`, `manifest.json` and `manifest.json.sig` serve the updates; the zip
    files are for people.
