@@ -1,26 +1,38 @@
 # Releasing ProjectManager
 
+Two repositories: the code is in `MShokry/ProjectManager` (private). People download from
+`MShokry/projectmanager-app` (public, releases only, no code). A private repository cannot
+serve downloads or updates to other people.
+
+Go is not on PATH here. In every new terminal, first:
+`export PATH="$HOME/sdk/go1.27.5/bin:$PATH"`
+
 ## Set up once
 
-1. Create the public GitHub repository `mshokry/projectmanager-app` for downloads.
-   Keep the source and the private key out of that repository.
-2. In the source checkout, run `go run ./cmd/pmrelease keygen`. This saves the
-   private key in `~/.projectmanager-release/signing.key` and puts the public key
-   in `internal/update/release.json`. Use `--key FILE` to choose a different path.
-3. Back up the private key securely, separately from the source checkout and this
-   computer. Commit `internal/update/release.json` in the source repository.
+1. On github.com create the **public** repository `projectmanager-app`, with a README.
+2. In the project folder run `go run ./cmd/pmrelease keygen`. The private key goes to
+   `~/.projectmanager-release/signing.key`; the public key goes into
+   `internal/update/release.json`.
+3. Back up the private key in the Apple Passwords app (it syncs, encrypted, through iCloud):
+   `pbcopy < ~/.projectmanager-release/signing.key`, then Passwords, New, paste it into the
+   notes of an entry called "ProjectManager signing key", then `pbcopy < /dev/null`.
+   Never put it in iCloud Drive, a repository, a chat or an e-mail.
+4. Commit `internal/update/release.json`. Programs built before this step cannot update
+   themselves, so do it before giving the program to people.
 
 ## Publish each version
 
-1. Commit the release source and write a plain-text notes file. Choose a semantic
-   version greater than the last release, without the `v` prefix.
-2. Run `scripts/release.sh 0.2.0 /path/to/notes.txt` from a clean checkout using
-   the project Go toolchain. If the key is elsewhere, set `PM_RELEASE_KEY`. The
-   script runs vet and tests, builds the three programs and signs the manifest
-   after any platform signing.
-3. Create a standard GitHub Release at tag `v0.2.0` in the downloads repository.
-   Upload exactly the five files printed by the script, then publish it as the
-   latest release. The script only prepares local files.
+1. Commit everything. Write the notes in a text file outside the project, for example
+   `~/Desktop/notes.txt`: a few plain lines that users will read.
+2. `scripts/release.sh 0.3.1 ~/Desktop/notes.txt` (a higher number each time, without `v`).
+   It tests, builds, signs the list of files, and uploads nothing.
+3. `scripts/package.sh 0.3.1` makes the three zip files for people.
+4. On github.com, `projectmanager-app`, Releases, Draft a new release: tag `v0.3.1`, the
+   notes, and drop in every file of `dist/release/0.3.1/`. Publish it as the latest release.
+   The five files `pm-*`, `manifest.json` and `manifest.json.sig` serve the updates; the zip
+   files are for people.
+
+People choose the zip for their system: `windows`, `mac-apple` (M1 and later) or `mac-intel`.
 
 ## What the signatures do
 

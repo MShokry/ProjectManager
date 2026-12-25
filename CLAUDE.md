@@ -1,6 +1,6 @@
 # ProjectManager (`pm`)
 
-Local assistant for project managers: Go program with an embedded dashboard; the agent is the user's own `claude` CLI. Read `docs/HANDOFF.md` first, then only what the task needs.
+Local assistant for project managers: Go program with an embedded dashboard; the agent is the user's own `claude` CLI. The handoff below says where the work stopped and what comes next; read other files only when the task needs them.
 
 - Go is not on PATH: `export PATH="$HOME/sdk/go1.27.5/bin:$PATH" CGO_ENABLED=0`. `go.mod` changes need the owner's OK.
 - Check before saying done: `gofmt -l .`, `go vet ./...`, `GOOS=windows GOARCH=amd64 go vet ./...`, `go test ./...`.
@@ -9,3 +9,8 @@ Local assistant for project managers: Go program with an embedded dashboard; the
 - A wrong amount, date or unit is never accepted silently. Answers come only from documents and records, with sources.
 - Real `claude` calls use the owner's plan: few, short, invented documents only.
 - Commit only when the owner asks. Talk to the owner in short, plain Egyptian Arabic.
+- Code: private repository `MShokry/ProjectManager`. Programs for people: public repository `MShokry/projectmanager-app`, releases only (docs/RELEASING.md). Push only when the owner asks.
+- Never read, print, copy or commit `~/.projectmanager-release/signing.key`.
+- At the end of a piece of work, update docs/HANDOFF.md and docs/STATUS.md, and the Hub tasks (task 150).
+
+@docs/HANDOFF.md
