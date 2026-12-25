@@ -7,7 +7,7 @@ The owner and a few friends try 0.3.0 (packages in `dist/share/`, guide in [TEST
 
 ## Next, in this order
 1. Fix what the trial finds, each with a test.
-2. OpenCode and Codex as agents beside Claude: [AGENT-BACKENDS.md](AGENT-BACKENDS.md). Asked for by the owner; may move to first place.
+2. ChatGPT, through Codex, as an agent beside Claude: [AGENT-BACKENDS.md](AGENT-BACKENDS.md). Asked for by the owner; may move to first place.
 3. One long contract (60 pages or more, PDF) and one bad scan: cost, time, wrong values. Write the result in STATUS.md.
 4. Cost: a manager's question averages 0.072 USD (0.045 in 0.2.0) because the agent takes more steps and writes about twice as much. Ideas: shorter default answers, records first, fewer searches for simple questions. Measure with `testdata/pmcase` (`run_questions.py`); stay at 52 of 58 or more.
 5. "Next" of REQUIREMENTS-V2.md: amendment review, import of schedule, risk and budget files, meeting brief, client report.
