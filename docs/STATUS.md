@@ -31,6 +31,8 @@ Measured
 - 1,531 files: 17 of 17 right; totals over many files 10 s and 0.03 USD (were 39 s and 0.13 USD).
 - Upgrade: real databases of the first builds (schema 1) and of 0.2.0 (schema 2) open with the same content; a dated copy is kept beside the database.
 
+- Release 0.3.1: a signed 0.3.0 found it on GitHub, installed it, restarted and kept its data (Mac, 25 December).
+
 Not done
-- Windows, a real phone, a real signed update from GitHub, PDF contracts of many pages, bad scans.
+- Windows, a real phone, PDF contracts of many pages, bad scans.
 - "Next" in REQUIREMENTS-V2.md: amendment review, import of schedule, risk and budget files, meeting brief, client report, trend and cost charts.

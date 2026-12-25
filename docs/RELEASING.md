@@ -26,10 +26,15 @@ Go is not on PATH here. In every new terminal, first:
 2. `scripts/release.sh 0.3.1 ~/Desktop/notes.txt` (a higher number each time, without `v`).
    It tests, builds, signs the list of files, and uploads nothing.
 3. `scripts/package.sh 0.3.1` makes the three zip files for people.
-4. On github.com, `ProjectManager`, Releases, Draft a new release: tag `v0.3.1`, the
-   notes, and drop in every file of `dist/release/0.3.1/`. Publish it as the latest release.
-   The five files `pm-*`, `manifest.json` and `manifest.json.sig` serve the updates; the zip
-   files are for people.
+4. `git tag -a v0.3.1 -m "ProjectManager 0.3.1" && git push origin main v0.3.1`
+5. `scripts/publish.sh 0.3.1 ~/Desktop/notes.txt` uploads the eight files over SSH to a
+   temporary branch. GitHub Actions checks them, creates the release and deletes the branch.
+   Then look at the Releases page. For the first minute after that, "Check now" in the
+   program can still answer 404.
+
+By hand instead of step 5: Releases, Draft a new release, tag `v0.3.1`, drop in every file of
+`dist/release/0.3.1/`, publish as the latest release. The files `pm-*`, `manifest.json` and
+`manifest.json.sig` serve the updates; the zip files are for people.
 
 People choose the zip for their system: `windows`, `mac-apple` (M1 and later) or `mac-intel`.
 
