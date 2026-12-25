@@ -1,0 +1,13 @@
+# Build output
+/dist/
+/pm
+/pm.exe
+*.test
+
+# Local data that must never be committed
+*.db
+*.db-shm
+*.db-wal
+server.json
+.env
+.DS_Store

@@ -1,0 +1,154 @@
+package ingest
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"projectmanager/internal/core"
+	"projectmanager/internal/extract"
+)
+
+const target = 1200
+const overlap = 150
+
+func trimRunes(s string, limit int) string {
+	if utf8.RuneCountInString(s) <= limit {
+		return s
+	}
+	return string([]rune(s)[:limit])
+}
+
+func chunk(ctx context.Context, parts []extract.Part) ([]core.Chunk, error) {
+	var out []core.Chunk
+	for _, p := range parts {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		locator, heading := trimRunes(p.Locator, 512), trimRunes(p.Heading, 512)
+		if len(p.Rows) > 0 {
+			out = appendRows(out, p, locator, heading)
+			continue
+		}
+		runes := []rune(strings.ReplaceAll(p.Text, "\r\n", "\n"))
+		for start := 0; start < len(runes); {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			end := findEnd(runes, start, target)
+			body := strings.TrimSpace(string(runes[start:end]))
+			if body != "" || heading != "" && len(out) == 0 {
+				out = append(out, core.Chunk{Locator: locator, Heading: heading, Body: body})
+			}
+			if end == len(runes) {
+				break
+			}
+			next := max(start+1, end-overlap)
+			for next < end-3*overlap/4 && !unicode.IsSpace(runes[next-1]) {
+				next++
+			}
+			start = next
+		}
+		if len(runes) == 0 && heading != "" {
+			out = append(out, core.Chunk{Locator: locator, Heading: heading, Body: heading})
+		}
+	}
+	return out, nil
+}
+
+func findEnd(s []rune, start, length int) int {
+	end := min(start+length, len(s))
+	if end == len(s) {
+		return end
+	}
+	// Only prefer a soft boundary near the target, so short paragraphs do
+	// not turn into a large number of overlapping chunks.
+	floor := start + length*3/4
+	for i := end; i > floor; i-- {
+		if i >= 2 && s[i-1] == '\n' && s[i-2] == '\n' {
+			return i
+		}
+	}
+	for i := end; i > floor; i-- {
+		if strings.ContainsRune(".!?؟؛。", s[i-1]) && unicode.IsSpace(s[i]) {
+			return i
+		}
+	}
+	for i := end; i > floor; i-- {
+		if unicode.IsSpace(s[i-1]) {
+			return i
+		}
+	}
+	return end
+}
+
+func appendRows(out []core.Chunk, p extract.Part, locator, heading string) []core.Chunk {
+	var first int
+	for first < len(p.Rows) && len(p.Rows[first]) == 0 {
+		first++
+	}
+	if first == len(p.Rows) {
+		return out
+	}
+	rowText := func(row []string) string {
+		return strings.TrimSpace(strings.Join(row, " | "))
+	}
+	headerText := rowText(p.Rows[first])
+	header := trimRunes(headerText, target/2)
+	var body strings.Builder
+	start, last, count := first+1, first+1, utf8.RuneCountInString(header)
+	body.WriteString(header)
+	flush := func() {
+		if body.Len() == 0 {
+			return
+		}
+		out = append(out, core.Chunk{Locator: fmt.Sprintf("%s, rows %d-%d", locator, start, last),
+			Heading: heading, Body: body.String()})
+		body.Reset()
+		body.WriteString(header)
+		count = utf8.RuneCountInString(header)
+	}
+	if header != headerText {
+		// Index any header text beyond the portion repeated in each chunk.
+		long := []rune(headerText)
+		for pos := 0; pos < len(long); {
+			end := findEnd(long, pos, target)
+			out = append(out, core.Chunk{Locator: fmt.Sprintf("%s, rows %d-%d", locator, start, start), Heading: heading, Body: string(long[pos:end])})
+			pos = end
+		}
+	}
+	for n := first + 1; n < len(p.Rows); n++ {
+		row := []rune(rowText(p.Rows[n]))
+		if len(row) == 0 {
+			continue
+		}
+		if count+1+len(row) > target && last > first+1 {
+			flush()
+			start = n + 1
+		}
+		for pos := 0; pos < len(row); {
+			room := target - count - 1
+			if room < 1 {
+				flush()
+				start = n + 1
+				room = target - count - 1
+			}
+			end := findEnd(row, pos, room)
+			if body.Len() > 0 {
+				body.WriteByte('\n')
+			}
+			body.WriteString(string(row[pos:end]))
+			count += 1 + end - pos
+			last = n + 1
+			pos = end
+			if pos < len(row) {
+				flush()
+				start = n + 1
+			}
+		}
+	}
+	flush()
+	return out
+}
