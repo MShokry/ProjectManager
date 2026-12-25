@@ -542,6 +542,8 @@ vault.New(s core.Store) *vault.Vault
 | GET `P/today` | | `{"summary":ProjectSummary,"overdue":[Record],"due_soon":[Record],"blocked":[Record],"high_risks":[Record],"proposals":[Proposal with optional previous Record]}` |
 | GET `P/report?days=7` | | `text/markdown`, as attachment |
 | POST `P/vault/sync` | | `VaultResult` |
+| POST `/api/pick-folder` | | `{"path"}`, empty if cancelled. Shows the system dialog on this computer; 409 if one is open |
+| POST `P/vault/open` | `{"with":"obsidian"}` or `"folder"` | `{"folder"}` |
 | POST `P/rc` | | `{"terminal_opened":true,"command":"...","folder":"..."}` |
 | GET `/api/portfolio` | | `{"projects":[ProjectSummary],"overdue":[Record],"high_risks":[Record]}` |
 | GET `/api/usage?days=30` | | `{"usage":[Usage]}` |

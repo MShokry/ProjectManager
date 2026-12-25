@@ -22,6 +22,7 @@ import (
 
 	"projectmanager/internal/agent"
 	"projectmanager/internal/core"
+	"projectmanager/internal/desktop"
 	"projectmanager/internal/rc"
 	"projectmanager/internal/web"
 )
@@ -41,14 +42,18 @@ type Options struct {
 	PMPath      string
 	Version     string
 	Token       string
-	Launch      func(rc.Plan) error // defaults to rc.Launch
-	Today       func() string       // local date
+	Launch      func(rc.Plan) error                                     // defaults to rc.Launch
+	Today       func() string                                           // local date
+	PickFolder  func(ctx context.Context, title string) (string, error) // defaults to desktop.PickFolder
+	Open        func(target string) error                               // defaults to desktop.Open
 }
 
 // Server handles the API.
 type Server struct {
 	Options
 	ping time.Duration
+
+	picking sync.Mutex // held while a folder dialog is open
 
 	mu       sync.Mutex
 	port     int
@@ -71,6 +76,12 @@ func NewToken() (string, error) {
 func New(o Options) *Server {
 	if o.Launch == nil {
 		o.Launch = rc.Launch
+	}
+	if o.PickFolder == nil {
+		o.PickFolder = desktop.PickFolder
+	}
+	if o.Open == nil {
+		o.Open = desktop.Open
 	}
 	if o.Today == nil {
 		o.Today = func() string { return time.Now().Format("2006-01-02") }
@@ -195,6 +206,7 @@ func (s *Server) Handler() http.Handler {
 	handle("GET /api/health", s.getHealth)
 	handle("GET /api/settings", s.getSettings)
 	handle("PUT /api/settings", s.putSettings)
+	handle("POST /api/pick-folder", s.pickFolder)
 	handle("GET /api/projects", s.listProjects)
 	handle("POST /api/projects", s.createProject)
 	handle("GET "+p, s.project(s.getProject))
@@ -218,6 +230,7 @@ func (s *Server) Handler() http.Handler {
 	handle("GET "+p+"/today", s.project(s.today))
 	handle("GET "+p+"/report", s.project(s.report))
 	handle("POST "+p+"/vault/sync", s.project(s.vaultSync))
+	handle("POST "+p+"/vault/open", s.project(s.vaultOpen))
 	handle("POST "+p+"/rc", s.project(s.remoteControl))
 	handle("GET /api/portfolio", s.portfolio)
 	handle("GET /api/usage", s.usage)

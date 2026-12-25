@@ -677,6 +677,9 @@ async function viewDocuments(view, p) {
     h('p', { class: 'muted small' }, t('folder') + ': ', h('bdi', { dir: 'ltr' }, p.docs_dir)),
     external ? panel(null, h('p', null, t('externalDocs'))) : drop,
     uploadBar, panel(null, status, list), panel(t('searchDocs'), search, hits));
+  const waiting = state.pendingFiles; // chosen in the new-project form
+  state.pendingFiles = null;
+  if (waiting && waiting.id === p.id && !external) upload(waiting.files);
   await refresh();
 }
 
@@ -910,11 +913,15 @@ function projectSettings(p) {
   }), remoteOut);
 
   const vaultOut = h('div', { role: 'status' });
-  const vault = panel(t('vault'), h('p', null, t('vaultHint')), btn(t('syncVault'), async () => {
+  const openVault = (key, how) => btn(t(key), async () => {
+    const got = await api('POST', `${base}/vault/open`, { with: how });
+    vaultOut.replaceChildren(h('p', { class: 'small' }, t('folder') + ': ', h('bdi', { dir: 'ltr' }, got.folder)));
+  });
+  const vault = panel(t('vault'), h('p', null, t('vaultHint')), h('div', { class: 'row' }, openVault('openObsidian', 'obsidian'), openVault('showFolder', 'folder'), btn(t('syncVault'), async () => {
     const v = await api('POST', `${base}/vault/sync`);
     vaultOut.replaceChildren(h('p', null, t('vaultDone', { w: v.written, r: v.removed })),
       v.kept.length ? user('p', t('vaultKept', { files: v.kept.join(', ') })) : '');
-  }), vaultOut);
+  })), vaultOut);
 
   const confirmBox = h('input', { dir: 'ltr', autocomplete: 'off' });
   const del = panel(t('deleteProject'), h('p', null, t('deleteHint', { slug: p.slug })), h('div', { class: 'row' }, field(p.slug, confirmBox),
@@ -948,6 +955,11 @@ async function viewNew(view) {
   const desc = h('input', { dir: 'auto' });
   const docs = h('input', { dir: 'ltr' });
   const root = h('input', { dir: 'ltr' });
+  const files = h('input', { type: 'file', multiple: '' });
+  const pick = (box) => h('div', { class: 'pick' }, box, btn(t('browse'), async () => {
+    const got = await api('POST', '/api/pick-folder');
+    if (got.path) box.value = got.path;
+  }));
   const create = h('button', { type: 'submit', class: 'primary' }, t('create'));
   const first = !state.projects.length;
   const hint = (key, path) => h('small', { class: 'muted' }, t(key), ' ', h('bdi', { dir: 'ltr' }, path));
@@ -960,10 +972,12 @@ async function viewNew(view) {
         run(create, async () => {
           const p = await api('POST', '/api/projects', { name: name.value, description: desc.value, docs_dir: docs.value, root_dir: root.value });
           await loadProjects();
+          if (files.files && files.files.length && !docs.value) state.pendingFiles = { id: p.id, files: files.files };
           location.hash = `#/p/${p.id}/documents`;
         });
-      } }, field(`${t('name')} (${t('required')})`, name), field(t('description'), desc), field(t('docsFolder'), docs, hint('docsPathHint', state.settings.docs_example)),
-      field(t('rootFolder'), root, hint('rootPathHint', state.settings.root_example)), create)),
+      } }, field(`${t('name')} (${t('required')})`, name), field(t('description'), desc), field(t('addFiles'), files, h('small', { class: 'muted' }, t('addFilesHint'))),
+      field(t('docsFolder'), pick(docs), hint('docsPathHint', state.settings.docs_example)),
+      field(t('rootFolder'), pick(root), hint('rootPathHint', state.settings.root_example)), create)),
       first ? checksPanel() : null));
 }
 

@@ -206,10 +206,26 @@ test('optional path fields show examples supplied by the server', async () => {
     state.settings.docs_example = 'C:\\Users\\Example\\Documents\\Project files';
     state.settings.root_example = 'C:\\Users\\Example\\ProjectManager\\example-project';
     viewNew(view)`);
-  assert.equal(find('small').length, 2);
+  assert.equal(find('small').length, 3);
   assert.match(view.root.textContent, /only reads from this existing folder/i);
   assert.match(view.root.textContent, /C:\\Users\\Example\\Documents/);
   assert.match(view.root.textContent, /C:\\Users\\Example\\ProjectManager/);
+});
+
+test('a chosen folder fills the path, and cancelling keeps it', async () => {
+  const { find, run, useAPI } = dashboard();
+  let path = '/a/b c';
+  useAPI(async (method, url) => { assert.equal(`${method} ${url}`, 'POST /api/pick-folder'); return { path }; });
+  await run('state.projects = [project]; viewNew(view)');
+  const [docs] = find('div').filter((el) => el.classList.contains('pick'));
+  const [box, button] = docs.children;
+  await button.listeners.click({ currentTarget: button });
+  await new Promise((done) => setImmediate(done));
+  assert.equal(box.value, '/a/b c');
+  path = '';
+  await button.listeners.click({ currentTarget: button });
+  await new Promise((done) => setImmediate(done));
+  assert.equal(box.value, '/a/b c');
 });
 
 test('document extraction warnings have a readable label in both languages', async () => {

@@ -58,6 +58,9 @@ label.field { display: flex; flex-direction: column; gap: .2rem; margin-bottom: 
 label.field > span { color: var(--muted); font-size: .8rem; }
 label.check { display: flex; gap: .4rem; align-items: center; }
 
+.pick { display: flex; gap: .5rem; }
+.pick input { flex: 1; min-width: 0; }
+
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: start; padding: .3rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }

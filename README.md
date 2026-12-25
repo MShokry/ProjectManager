@@ -57,7 +57,7 @@ pm doctor     # checks Claude Code, sign-in, OCR and the database
 pm            # starts the app and opens the dashboard in your browser
 ```
 
-1. Create a project. Leave the folders empty to get `~/ProjectManager/<name>/`, or
+1. Create a project and choose its documents. Leave the folders empty to get `~/ProjectManager/<name>/`, or
    point to a documents folder you already have. That folder is only read.
 2. Add documents (PDF, Word, Excel, PowerPoint, HTML, Markdown, text, CSV,
    e-mail, images) by dropping them on the Documents page, or copy them into the
@@ -78,7 +78,9 @@ the question.
 
 ## Obsidian
 
-Open the project's `vault` folder in Obsidian. The app writes linked notes about
+[Obsidian](https://obsidian.md) is free and optional. Once per project, choose
+**Open folder as vault** in Obsidian and pick the project's `vault` folder. After
+that, **Settings**, then **Open in Obsidian** opens it directly. The app writes linked notes about
 documents, people, records and topics. A note you edit is left as you wrote it.
 Your own notes go in `vault/Notes`; they are searched like any document.
 
