@@ -869,6 +869,21 @@ async function usagePanel() {
   return box;
 }
 
+async function instructionsPanel(p) {
+  const path = `/api/projects/${p.id}/instructions`;
+  const v = await api('GET', path);
+  const text = h('textarea', { rows: '6', dir: 'auto', maxlength: '2000', placeholder: t('instructionsExample') });
+  text.value = v.instructions;
+  const save = h('button', { type: 'submit', class: 'primary' }, t('save'));
+  return panel(t('assistantPanel'), h('form', { onsubmit: (e) => {
+    e.preventDefault();
+    run(save, async () => {
+      await api('PUT', path, { instructions: text.value });
+      toast(t('saved'));
+    });
+  } }, field(t('instructions'), text), h('p', { class: 'muted small' }, t('instructionsHint')), save));
+}
+
 function projectSettings(p) {
   const base = `/api/projects/${p.id}`;
   const name = h('input', { required: '', dir: 'auto', value: p.name, maxlength: '120' });
@@ -913,6 +928,7 @@ function projectSettings(p) {
 
 async function viewSettings(view, p) {
   const usage = await usagePanel();
+  const own = p ? await instructionsPanel(p) : null;
   let archived = null;
   if (!p) {
     const hidden = state.projects.filter((x) => x.archived);
@@ -922,7 +938,7 @@ async function viewSettings(view, p) {
   }
   view.show(
     h('div', { class: 'head' }, p ? h('h1', null, t('settings'), ': ', h('bdi', null, p.name)) : h('h1', null, t('settings'))),
-    h('div', { class: 'grid' }, p ? projectSettings(p) : null, appSettings(), checksPanel(), usage, archived));
+    h('div', { class: 'grid' }, p ? projectSettings(p) : null, own, appSettings(), checksPanel(), usage, archived));
 }
 
 // ---------- new project and first run ----------

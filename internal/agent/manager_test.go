@@ -138,7 +138,7 @@ func TestSuccessCostAndArguments(t *testing.T) {
 			t.Errorf("mcp config lacks %s: %s", s, c.MCP)
 		}
 	}
-	if c.Prompt != SystemPrompt(false) {
+	if c.Prompt != SystemPrompt(false, "") {
 		t.Error("wrong system prompt")
 	}
 	dir, _ := filepath.EvalSymlinks(filepath.Join(e.home, "agent", strconv.FormatInt(e.pid, 10)))
@@ -450,7 +450,7 @@ func TestPortfolio(t *testing.T) {
 	e := newEnv(t)
 	turn, _ := e.ask(t, 0, "how are things")
 	c := fakeclaude.Calls(e.log)[0]
-	if turn.Status != "grounded" || !strings.Contains(c.MCP, "--portfolio") || strings.Contains(c.Flag("--allowedTools"), "propose") || c.Prompt != SystemPrompt(true) {
+	if turn.Status != "grounded" || !strings.Contains(c.MCP, "--portfolio") || strings.Contains(c.Flag("--allowedTools"), "propose") || c.Prompt != SystemPrompt(true, "") {
 		t.Errorf("%+v %q", turn, c.Args)
 	}
 }

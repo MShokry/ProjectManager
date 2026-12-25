@@ -527,6 +527,7 @@ vault.New(s core.Store) *vault.Vault
 | POST `/api/projects` | `{"name","description?","root_dir?","docs_dir?"}` | 201 `Project` |
 | GET, PATCH `P` | PATCH `{"name?","description?","status?","archived?"}` | `Project` |
 | DELETE `P` | `{"confirm":"<slug>"}` | 204, files stay |
+| GET, PUT `P/instructions` | PUT `{"instructions"}` (up to 2,000 characters) | `{"instructions"}`; stored as setting `project:<id>:instructions`, placed before the rules in the prompt; a change starts a new session |
 | GET `P/documents` | | `{"documents":[Document],"ingest":IngestStatus}` |
 | POST `P/documents` | multipart `file` (many, 100 MB each) | 201 `{"saved":["name"],"rejected":[{"name","reason"}]}`; starts a scan |
 | POST `P/documents/{doc}/exclude` | `{"excluded":true}` | `Document` |

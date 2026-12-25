@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode"
 
+	"projectmanager/internal/agent"
 	"projectmanager/internal/core"
 )
 
@@ -274,6 +275,31 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request, p core.Pro
 	s.Vault.Request(p.ID)
 	writeJSON(w, 200, out)
 	return nil
+}
+
+type instructions struct {
+	Text string `json:"instructions"`
+}
+
+func (s *Server) getInstructions(w http.ResponseWriter, r *http.Request, p core.Project) error {
+	text, err := agent.Instructions(r.Context(), s.Store, p.ID)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, instructions{text})
+	return nil
+}
+
+func (s *Server) putInstructions(w http.ResponseWriter, r *http.Request, p core.Project) error {
+	var in instructions
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	ctx := detached(r.Context())
+	if err := agent.SaveInstructions(ctx, s.Store, p.ID, in.Text); err != nil {
+		return err
+	}
+	return s.getInstructions(w, r.WithContext(ctx), p)
 }
 
 func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request, p core.Project) error {

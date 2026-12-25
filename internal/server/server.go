@@ -200,6 +200,8 @@ func (s *Server) Handler() http.Handler {
 	handle("GET "+p, s.project(s.getProject))
 	handle("PATCH "+p, s.project(s.patchProject))
 	handle("DELETE "+p, s.project(s.deleteProject))
+	handle("GET "+p+"/instructions", s.project(s.getInstructions))
+	handle("PUT "+p+"/instructions", s.project(s.putInstructions))
 	handle("GET "+p+"/documents", s.project(s.listDocuments))
 	handle("POST "+p+"/documents", s.project(s.upload))
 	handle("POST "+p+"/documents/{doc}/exclude", s.project(s.exclude))

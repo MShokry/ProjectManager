@@ -27,11 +27,12 @@ const Marker = "<!-- managed by ProjectManager -->"
 
 // Options describes one setup.
 type Options struct {
-	Project core.Project
-	Home    string // data folder
-	PMPath  string // this executable
-	Claude  string // the claude executable
-	GOOS    string // "" = this system
+	Project      core.Project
+	Home         string // data folder
+	PMPath       string // this executable
+	Claude       string // the claude executable
+	Instructions string // the project's own
+	GOOS         string // "" = this system
 }
 
 // Plan is what was written and what to run.
@@ -106,7 +107,7 @@ func Setup(o Options) (Plan, error) {
 	}
 	p.Script = filepath.Join(dir, id+ext)
 
-	rules := Marker + "\n# " + name + "\n\n" + agent.ProjectRules()
+	rules := Marker + "\n# " + name + "\n\n" + agent.ProjectRules(o.Instructions)
 	for _, f := range []struct {
 		path string
 		data []byte

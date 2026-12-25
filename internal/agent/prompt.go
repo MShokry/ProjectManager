@@ -31,17 +31,18 @@ Answer in the language of the question. Be short.
 `
 
 // SystemPrompt returns the prompt for a project or for the portfolio.
-func SystemPrompt(portfolio bool) string {
+func SystemPrompt(portfolio bool, instructions string) string {
 	if portfolio {
 		return "You answer a project manager's questions about several projects, using only the pm tools.\n" +
 			"Start with portfolio_overview. Cite [p:12]-style project summary refs for overview facts and counts.\n" +
 			"Name the project in each statement.\n" + promptRules
 	}
-	return "You answer a project manager's questions about ONE project, using only the pm tools.\n" + promptRules
+	return "You answer a project manager's questions about ONE project, using only the pm tools.\n" +
+		preferences(instructions) + promptRules
 }
 
 // ProjectRules is the text shared with Remote Control's CLAUDE.md.
-func ProjectRules() string { return SystemPrompt(false) }
+func ProjectRules(instructions string) string { return SystemPrompt(false, instructions) }
 
 const retryPrompt = "Search again, cite every statement, or reply NOT_FOUND."
 

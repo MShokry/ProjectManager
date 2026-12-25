@@ -224,7 +224,11 @@ func (m *Manager) claude(ctx context.Context) (string, error) {
 }
 
 func (m *Manager) newSession(ctx context.Context, scope int64, model, historyID string) (core.Session, error) {
-	s := core.Session{ID: uuid.NewString(), Scope: scope, Model: model, PromptVersion: PromptVersion, HistoryID: historyID}
+	instructions, err := Instructions(ctx, m.cfg.Store, scope)
+	if err != nil {
+		return core.Session{}, err
+	}
+	s := core.Session{ID: uuid.NewString(), Scope: scope, Model: model, PromptVersion: promptVersion(instructions), HistoryID: historyID}
 	if s.HistoryID == "" {
 		s.HistoryID = s.ID
 	}
@@ -241,7 +245,11 @@ func (m *Manager) session(ctx context.Context, scope int64, model string) (core.
 	if err != nil {
 		return s, "", err
 	}
-	if s.Turns >= MaxSessionTurns || s.ContextTokens > MaxContextTokens || s.Model != model || s.PromptVersion != PromptVersion {
+	instructions, err := Instructions(ctx, m.cfg.Store, scope)
+	if err != nil {
+		return s, "", err
+	}
+	if s.Turns >= MaxSessionTurns || s.ContextTokens > MaxContextTokens || s.Model != model || s.PromptVersion != promptVersion(instructions) {
 		next, err := m.newSession(ctx, scope, model, s.HistoryID)
 		return next, s.HistoryID, err
 	}
@@ -457,7 +465,7 @@ func (m *Manager) fresh(ctx context.Context, r *Run, path string, st *turnState,
 		if attempt == 0 {
 			switch {
 			case resume && errorCode(err) == "lost_session":
-				next := core.Session{ID: uuid.NewString(), Scope: st.sess.Scope, Model: st.sess.Model, PromptVersion: PromptVersion, HistoryID: st.sess.HistoryID}
+				next := core.Session{ID: uuid.NewString(), Scope: st.sess.Scope, Model: st.sess.Model, PromptVersion: st.sess.PromptVersion, HistoryID: st.sess.HistoryID}
 				if err := m.cfg.Store.ReplaceTurnSession(ctx, *t, next); err != nil {
 					return outcome{}, err
 				}
@@ -539,7 +547,11 @@ func (m *Manager) invoke(ctx context.Context, r *Run, path string, sess core.Ses
 	if err := os.WriteFile(mcpFile, conf, 0o600); err != nil {
 		return outcome{}, fmt.Errorf("write the tool config: %w", err)
 	}
-	if err := os.WriteFile(promptFile, []byte(SystemPrompt(portfolio)), 0o600); err != nil {
+	instructions, err := Instructions(ctx, m.cfg.Store, r.Scope)
+	if err != nil {
+		return outcome{}, err
+	}
+	if err := os.WriteFile(promptFile, []byte(SystemPrompt(portfolio, instructions)), 0o600); err != nil {
 		return outcome{}, fmt.Errorf("write the prompt: %w", err)
 	}
 	args := arguments(sess.Model, m.setting(ctx, "effort", DefaultEffort), m.setting(ctx, "max_budget_usd", DefaultBudget),

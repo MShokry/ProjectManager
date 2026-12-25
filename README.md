@@ -17,13 +17,27 @@ This is not an Anthropic product, and Anthropic does not endorse it.
 
 ## Install
 
-Build from source with Go 1.27 (no C compiler needed):
+Build from source. You need Git and Go 1.27 or newer (<https://go.dev/dl/>, or
+`brew install go` on a Mac). No C compiler, Node or database is needed. The first
+build downloads the Go libraries, so it needs the internet.
 
 ```sh
+git clone <address of this repository> ProjectManager
+cd ProjectManager
 sh scripts/build.sh          # or: GO=/path/to/go sh scripts/build.sh
 ```
 
-The programs appear in `dist/`:
+On Windows without a `sh` shell, build only the Windows program in PowerShell:
+
+```powershell
+$env:CGO_ENABLED = "0"
+go build -trimpath -ldflags "-s -w" -o pm.exe ./cmd/pm
+```
+
+To update later, stop `pm`, run `git pull`, and build again. Projects and the
+database are outside this folder and are not touched.
+
+`build.sh` writes the programs to `dist/`:
 
 | File | For |
 |---|---|
@@ -56,6 +70,11 @@ until you press **Accept**.
 
 The address printed by `pm` contains a one-time session key. The dashboard is
 reachable from this computer only. Run `pm` again to reopen it.
+
+To set tone, format or focus for one project, open **Settings** in that project and
+fill in **Instructions for this project** (up to 2,000 characters). They are not a
+source: put facts in a document or in `vault/Notes`. Answers use the language of
+the question.
 
 ## Obsidian
 

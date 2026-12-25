@@ -42,7 +42,11 @@ func (s *Server) remoteControl(w http.ResponseWriter, r *http.Request, p core.Pr
 	if err := os.MkdirAll(p.RootDir, 0o700); err != nil {
 		return err
 	}
-	plan, err := rc.Setup(rc.Options{Project: p, Home: s.Home, PMPath: s.PMPath, Claude: health.Path})
+	instructions, err := agent.Instructions(r.Context(), s.Store, p.ID)
+	if err != nil {
+		return err
+	}
+	plan, err := rc.Setup(rc.Options{Project: p, Instructions: instructions, Home: s.Home, PMPath: s.PMPath, Claude: health.Path})
 	if err != nil {
 		return err
 	}

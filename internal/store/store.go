@@ -334,6 +334,9 @@ func (d *DB) DeleteProject(ctx context.Context, id int64) error {
 				return err
 			}
 		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM settings WHERE key LIKE ?", fmt.Sprintf("project:%d:%%", id)); err != nil {
+			return err
+		}
 		return affected(tx.ExecContext(ctx, "DELETE FROM projects WHERE id=?", id))
 	})
 }
