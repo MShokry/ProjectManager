@@ -54,7 +54,7 @@ func (s *server) tools() []tool {
 			object(props{"query": str("Words to search for"), "limit": num("Default 6, maximum 10")}, "query")},
 		{"kb_read", "Read the full text of an excerpt, with neighbouring parts.",
 			object(props{"ref": str("A ref such as c:12"), "around": num("Parts before and after, 0 to 2, default 1")}, "ref")},
-		{"list_documents", "List document titles, types and states. Has no refs, so it cannot be cited.",
+		{"list_documents", "List document titles, types, states and extraction warnings. Has no refs, so it cannot be cited.",
 			object(props{"filter": str("Part of a title")})},
 		{"list_records", "List tasks, risks, issues, decisions, milestones and other records.",
 			object(props{
@@ -344,16 +344,17 @@ func (s *server) documents(ctx context.Context, pid int64, a args) (string, erro
 		return "", err
 	}
 	type item struct {
-		Title  string `json:"title"`
-		Type   string `json:"type"`
-		Pages  int    `json:"pages"`
-		Status string `json:"status"`
+		Title   string `json:"title"`
+		Type    string `json:"type"`
+		Pages   int    `json:"pages"`
+		Status  string `json:"status"`
+		Warning string `json:"warning"`
 	}
 	items := []item{}
 	f := strings.ToLower(a.Filter)
 	for _, d := range docs {
 		if f == "" || strings.Contains(strings.ToLower(d.Title+" "+d.RelPath), f) {
-			items = append(items, item{clip(d.Title, 200), strings.TrimPrefix(d.Ext, "."), d.Pages, d.Status})
+			items = append(items, item{clip(d.Title, 200), strings.TrimPrefix(d.Ext, "."), d.Pages, d.Status, clip(d.Warning, 750)})
 		}
 	}
 	_, out := fit("documents", items, map[string]any{"count": len(items)})

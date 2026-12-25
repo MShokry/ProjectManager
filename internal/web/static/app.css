@@ -124,3 +124,5 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 }
 
 .proposal dd { white-space: pre-wrap; }
+
+.doc-warning { white-space: normal; overflow-wrap: anywhere; }

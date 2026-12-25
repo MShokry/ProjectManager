@@ -612,7 +612,8 @@ async function viewDocuments(view, p) {
       h('td', null, user('div', d.title), h('div', { class: 'muted small' }, h('bdi', { dir: 'ltr' }, (d.source === 'notes' ? 'vault/Notes/' : '') + d.rel_path))),
       h('td', { class: 'nowrap' }, d.ext.replace('.', '').toUpperCase()),
       h('td', { class: 'num' }, String(d.pages || ''), d.ocr_pages ? h('div', { class: 'muted small' }, t('ocrPages', { n: d.ocr_pages })) : ''),
-      h('td', null, badge(d.status, statusName(d.status)), d.error ? user('div', d.error, { class: 'small' }) : ''),
+      h('td', null, badge(d.status, statusName(d.status)), d.error ? user('div', d.error, { class: 'small' }) : '',
+        d.warning ? h('div', { class: 'small doc-warning' }, h('strong', null, t('documentWarning')), ' ', user('bdi', d.warning)) : ''),
       btn(d.status === 'excluded' ? t('include') : t('exclude'), async () => {
         await api('POST', `${base}/documents/${d.id}/exclude`, { excluded: d.status !== 'excluded' });
         await refresh();

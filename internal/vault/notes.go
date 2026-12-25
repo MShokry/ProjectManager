@@ -13,6 +13,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"projectmanager/internal/core"
 	"projectmanager/internal/textnorm"
@@ -95,8 +98,22 @@ func filename(title string) string {
 		return r
 	}, title)
 	title = strings.Trim(strings.TrimSpace(title), ". ")
-	r := []rune(title)
-	title = strings.TrimRight(string(r[:min(80, len(r))]), ". ")
+	const maxStemBytes = 230 // Leaves room for the longest record ID and ".md".
+	bytes, runes, end := 0, 0, 0
+	for end < len(title) && runes < 80 {
+		n := norm.NFD.NextBoundaryInString(title[end:], true)
+		if n < 1 {
+			break
+		}
+		segment := title[end : end+n]
+		bytes += max(n, len(norm.NFD.String(segment)))
+		runes += utf8.RuneCountInString(segment)
+		if bytes > maxStemBytes || runes > 80 {
+			break
+		}
+		end += n
+	}
+	title = strings.TrimRight(title[:end], ". ")
 	if title == "" {
 		return "Untitled"
 	}

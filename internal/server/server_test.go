@@ -445,14 +445,15 @@ func TestDocuments(t *testing.T) {
 		t.Error("external folder:", code)
 	}
 
-	e.s.Docs = []core.Document{{ID: 7, ProjectID: p.ID, Title: "plan", Status: "ready", Meta: json.RawMessage(`{}`)}}
+	e.s.Docs = []core.Document{{ID: 7, ProjectID: p.ID, Title: "plan", Status: "ready", Warning: "1 attachment not read: a.zip", Meta: json.RawMessage(`{}`)}}
 	b := e.want(200, "GET", P+"/documents", "", nil)
-	if !strings.Contains(string(b), `"ingest":{`) || !strings.Contains(string(b), `"title":"plan"`) {
+	if !strings.Contains(string(b), `"ingest":{`) || !strings.Contains(string(b), `"title":"plan"`) ||
+		!strings.Contains(string(b), `"warning":"1 attachment not read: a.zip"`) {
 		t.Error(string(b))
 	}
 	var d core.Document
 	e.want(200, "POST", P+"/documents/7/exclude", `{"excluded":true}`, &d)
-	if d.Status != "excluded" {
+	if d.Status != "excluded" || d.Warning != "" {
 		t.Error(d)
 	}
 	e.want(200, "POST", P+"/documents/7/exclude", `{"excluded":false}`, nil)

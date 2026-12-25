@@ -79,11 +79,34 @@ func pdfWorker(f *os.File, out io.Writer) (err error) {
 		if total > maxText {
 			return errors.New("PDF text exceeds the extraction limit")
 		}
-		if err := encoder.Encode(ocr.Page{Number: i, Text: text}); err != nil {
+		if err := encoder.Encode(ocr.Page{Number: i, Text: text, Blank: strings.TrimSpace(text) == "" && blankPDFPage(page)}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// Blankness is a structural check. A page with painting operations or
+// annotations may be a scan or outlined text even when the text layer is empty.
+func blankPDFPage(page pdf.Page) bool {
+	if page.V.Key("Annots").Len() != 0 {
+		return false
+	}
+	content := page.V.Key("Contents")
+	if content.IsNull() {
+		return true
+	}
+	blank := true
+	pdf.Interpret(content, func(stack *pdf.Stack, op string) {
+		for stack.Len() > 0 {
+			stack.Pop()
+		}
+		switch op {
+		case "Do", "BI", "ID", "EI", "sh", "S", "s", "f", "F", "f*", "B", "B*", "b", "b*", "Tj", "TJ", "'", "\"":
+			blank = false
+		}
+	})
+	return blank
 }
 
 func fallbackPDF(ctx context.Context, path string) ([]ocr.Page, error) {
@@ -108,13 +131,21 @@ func fallbackPDF(ctx context.Context, path string) ([]ocr.Page, error) {
 		return nil, err
 	}
 	pages := []ocr.Page{}
-	s := bufio.NewScanner(io.LimitReader(pipe, 2*maxText+1))
-	s.Buffer(make([]byte, 4096), 2*maxText)
+	// JSON can escape each source byte into six output bytes. Bound the
+	// decoded worker output and kill on overflow before waiting for the process.
+	s := bufio.NewScanner(pipe)
+	s.Buffer(make([]byte, 4096), 6*maxText+1024)
+	total := 0
 	var parseErr error
 	for s.Scan() {
 		var page ocr.Page
 		if err := json.Unmarshal(s.Bytes(), &page); err != nil || page.Number != len(pages)+1 || page.Number > maxPages {
 			parseErr = errors.New("invalid PDF text output")
+			break
+		}
+		total += len(page.Text)
+		if total > maxText {
+			parseErr = errors.New("PDF text exceeds the extraction limit")
 			break
 		}
 		pages = append(pages, page)
@@ -152,7 +183,20 @@ func extractPDF(textCtx, ctx context.Context, path string, engine *ocr.Engine) (
 	var pages []ocr.Page
 	if engine.NativePDF() {
 		pages, err = engine.PDFText(textCtx, path)
-
+		if err == nil {
+			// PDFKit returns empty text for both scans and empty pages. Use the
+			// isolated parser to identify empty pages when it can read the file.
+			for _, page := range pages {
+				if strings.TrimSpace(page.Text) == "" {
+					if structure, e := fallbackPDF(textCtx, path); e == nil && len(structure) == len(pages) {
+						for i := range pages {
+							pages[i].Blank = structure[i].Blank && strings.TrimSpace(pages[i].Text) == ""
+						}
+					}
+					break
+				}
+			}
+		}
 	} else {
 		pages, err = fallbackPDF(textCtx, path)
 	}
@@ -162,51 +206,79 @@ func extractPDF(textCtx, ctx context.Context, path string, engine *ocr.Engine) (
 	out := Result{Pages: len(pages)}
 	var needs []int
 	for _, page := range pages {
-		if !usableText(page.Text) {
+		if !page.Blank && (textQuality(page.Text) == 0 || letterCount(page.Text) < 20) {
 			needs = append(needs, page.Number)
 		}
 	}
 	recognized := make(map[int]string)
+	var ocrError string
 	if len(needs) > 0 && engine.Available() {
-		// Batch page rendering while bounding OCR time separately from text extraction.
 		for i := 0; i < len(needs); i += 16 {
 			ocrCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 			batch, err := engine.Recognize(ocrCtx, path, needs[i:min(i+16, len(needs))])
 			cancel()
 			if err != nil {
-				out.Error = err.Error()
+				ocrError = err.Error()
 				break
 			}
 			for _, page := range batch {
 				recognized[page.Number] = page.Text
-				out.OCRPages++
 			}
 		}
 	}
-	out.NeedsOCR = out.OCRPages < len(needs)
+	out = pdfParts(pages, recognized)
+	if out.NeedsOCR {
+		out.Error = ocrError
+	}
+	return out, nil
+}
+
+func pdfParts(pages []ocr.Page, recognized map[int]string) Result {
+	out := Result{Pages: len(pages)}
 	for _, page := range pages {
 		text := page.Text
-		if !usableText(text) {
-			text = recognized[page.Number]
+		if candidate := recognized[page.Number]; textQuality(candidate) > textQuality(text) {
+			text = candidate
+			out.OCRPages++
+		}
+		if !page.Blank && textQuality(text) == 0 {
+			out.NeedsOCR = true
 		}
 		if strings.TrimSpace(text) != "" {
 			out.Parts = append(out.Parts, Part{Locator: fmt.Sprintf("p. %d", page.Number), Text: text})
 		}
 	}
-	return out, nil
+	return out
 }
 
-func usableText(s string) bool {
-	var letters, bad, total int
+func letterCount(s string) int {
+	n := 0
 	for _, r := range s {
-		total++
-		switch {
-		case unicode.IsLetter(r):
-			letters++
-		case r == utf8.RuneError, unicode.Is(unicode.Co, r),
-			unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t':
-			bad++
+		if unicode.IsLetter(r) {
+			n++
 		}
 	}
-	return letters >= 20 && bad*100 <= 15*total
+	return n
+}
+
+func textQuality(s string) int {
+	var score, bad, total int
+	for _, r := range s {
+		if unicode.IsSpace(r) {
+			continue
+		}
+		total++
+		switch {
+		case r == utf8.RuneError, unicode.Is(unicode.Co, r), unicode.IsControl(r):
+			bad++
+		case unicode.IsLetter(r), unicode.IsNumber(r):
+			score += 3
+		case unicode.IsPunct(r), unicode.IsSymbol(r):
+			score++
+		}
+	}
+	if bad*100 > 15*total {
+		return 0
+	}
+	return score
 }

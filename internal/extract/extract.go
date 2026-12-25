@@ -28,7 +28,11 @@ type Part struct {
 	Text    string
 	// Tabular parts carry raw rows; the chunker repeats their first row.
 	Rows [][]string
+	// RowLines holds physical line ranges for formats with multiline rows.
+	RowLines []LineRange
 }
+
+type LineRange struct{ First, Last int }
 
 type Result struct {
 	Parts    []Part
@@ -36,8 +40,19 @@ type Result struct {
 	OCRPages int
 	NeedsOCR bool
 	Error    string
+	Warning  string
 	Meta     json.RawMessage
 }
+
+func (r *Result) warn(message string) {
+	if r.Warning == "" {
+		r.Warning = message
+	} else if len(r.Warning) < maxWarningBytes {
+		r.Warning += "; " + message
+	}
+}
+
+const maxWarningBytes = 8000
 
 func Supported(ext string) bool {
 	switch strings.ToLower(ext) {

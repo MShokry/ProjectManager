@@ -55,6 +55,7 @@ function dashboard() {
   };
   const context = vm.createContext({
     document, HTMLTableCellElement: Element, EventSource: Stream, URLSearchParams,
+    setTimeout: () => 1, clearTimeout: () => {},
     window: { innerHeight: 100, scrollY: 0, scrollTo() {} },
   });
   const run = (source) => vm.runInContext(source, context);
@@ -68,7 +69,7 @@ function dashboard() {
     cleanup: (fn) => view.cleanups.push(fn),
   };
   context.view = view;
-  context.project = { id: 1, name: 'Alpha' };
+  context.project = { id: 1, name: 'Alpha', root_dir: '/project', docs_dir: '/project/docs' };
   const useAPI = (fn) => { context.stubAPI = fn; run('api = stubAPI'); };
   const find = (tag) => all(view.root, (el) => el.tagName === tag.toUpperCase());
   return { context, document, find, run, streams, useAPI, view };
@@ -209,4 +210,21 @@ test('optional path fields show examples supplied by the server', async () => {
   assert.match(view.root.textContent, /only reads from this existing folder/i);
   assert.match(view.root.textContent, /C:\\Users\\Example\\Documents/);
   assert.match(view.root.textContent, /C:\\Users\\Example\\ProjectManager/);
+});
+
+test('document extraction warnings have a readable label in both languages', async () => {
+  const { document, find, run, useAPI } = dashboard();
+  const warning = '1 attachment not read: <skip>.zip';
+  useAPI(async () => ({
+    ingest: {},
+    documents: [{ id: 1, title: 'Minutes', rel_path: 'minutes.eml', ext: '.eml', status: 'ready', warning }],
+  }));
+  for (const [language, label] of [['en', 'Extraction warning'], ['ar', 'تنبيه الاستخراج']]) {
+    document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
+    run(`state.settings.language = '${language}'`);
+    await run('viewDocuments(view, project)');
+    const output = find('div').find((el) => el.classList.contains('doc-warning'));
+    assert.ok(output);
+    assert.equal(output.textContent, label + ' ' + warning);
+  }
 });

@@ -31,6 +31,7 @@ type Engine struct {
 type Page struct {
 	Number int    `json:"page"`
 	Text   string `json:"text"`
+	Blank  bool   `json:"blank,omitempty"`
 }
 
 const outputLimit = 32 << 20

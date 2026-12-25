@@ -98,7 +98,14 @@ func appendRows(out []core.Chunk, p extract.Part, locator, heading string) []cor
 	headerText := rowText(p.Rows[first])
 	header := trimRunes(headerText, target/2)
 	var body strings.Builder
-	start, last, count := first+1, first+1, utf8.RuneCountInString(header)
+	rowLines := func(n int) extract.LineRange {
+		if len(p.RowLines) == len(p.Rows) {
+			return p.RowLines[n]
+		}
+		return extract.LineRange{First: n + 1, Last: n + 1}
+	}
+	headerLines := rowLines(first)
+	start, last, count := headerLines.First, headerLines.Last, utf8.RuneCountInString(header)
 	body.WriteString(header)
 	flush := func() {
 		if body.Len() == 0 {
@@ -115,7 +122,7 @@ func appendRows(out []core.Chunk, p extract.Part, locator, heading string) []cor
 		long := []rune(headerText)
 		for pos := 0; pos < len(long); {
 			end := findEnd(long, pos, target)
-			out = append(out, core.Chunk{Locator: fmt.Sprintf("%s, rows %d-%d", locator, start, start), Heading: heading, Body: string(long[pos:end])})
+			out = append(out, core.Chunk{Locator: fmt.Sprintf("%s, rows %d-%d", locator, headerLines.First, headerLines.Last), Heading: heading, Body: string(long[pos:end])})
 			pos = end
 		}
 	}
@@ -124,15 +131,15 @@ func appendRows(out []core.Chunk, p extract.Part, locator, heading string) []cor
 		if len(row) == 0 {
 			continue
 		}
-		if count+1+len(row) > target && last > first+1 {
+		if count+1+len(row) > target && last > headerLines.Last {
 			flush()
-			start = n + 1
+			start = rowLines(n).First
 		}
 		for pos := 0; pos < len(row); {
 			room := target - count - 1
 			if room < 1 {
 				flush()
-				start = n + 1
+				start = rowLines(n).First
 				room = target - count - 1
 			}
 			end := findEnd(row, pos, room)
@@ -141,11 +148,11 @@ func appendRows(out []core.Chunk, p extract.Part, locator, heading string) []cor
 			}
 			body.WriteString(string(row[pos:end]))
 			count += 1 + end - pos
-			last = n + 1
+			last = rowLines(n).Last
 			pos = end
 			if pos < len(row) {
 				flush()
-				start = n + 1
+				start = rowLines(n).First
 			}
 		}
 	}

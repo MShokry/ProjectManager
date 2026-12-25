@@ -9,12 +9,12 @@ import (
 	"projectmanager/internal/textnorm"
 )
 
-const documentCols = "id,project_id,source,rel_path,title,ext,size,status,error,pages,ocr_pages,meta,indexed_at"
+const documentCols = "id,project_id,source,rel_path,title,ext,size,status,error,warning,pages,ocr_pages,meta,indexed_at"
 
 func scanDocument(row scanner) (doc core.Document, err error) {
 	var meta string
 	err = missing(row.Scan(&doc.ID, &doc.ProjectID, &doc.Source, &doc.RelPath, &doc.Title, &doc.Ext,
-		&doc.Size, &doc.Status, &doc.Error, &doc.Pages, &doc.OCRPages, &meta, &doc.IndexedAt))
+		&doc.Size, &doc.Status, &doc.Error, &doc.Warning, &doc.Pages, &doc.OCRPages, &meta, &doc.IndexedAt))
 	doc.Meta = json.RawMessage(meta)
 	return
 }
@@ -49,9 +49,9 @@ func (d *DB) ExcludeDocument(ctx context.Context, projectID, id int64, excluded 
 			if err := dropChunks(ctx, tx, id); err != nil {
 				return err
 			}
-			_, err = tx.ExecContext(ctx, "UPDATE documents SET status='excluded', error='' WHERE id=?", id)
+			_, err = tx.ExecContext(ctx, "UPDATE documents SET status='excluded', error='', warning='' WHERE id=?", id)
 		} else if doc.Status == "excluded" {
-			_, err = tx.ExecContext(ctx, "UPDATE documents SET status='pending', error='' WHERE id=?", id)
+			_, err = tx.ExecContext(ctx, "UPDATE documents SET status='pending', error='', warning='' WHERE id=?", id)
 		}
 		return err
 	})
@@ -90,13 +90,13 @@ func (d *DB) ReplaceFile(ctx context.Context, old, f FileState, chunks []core.Ch
 		var id int64
 		var err error
 		if old.ID == 0 {
-			err = tx.QueryRowContext(ctx, `INSERT INTO documents(project_id,source,rel_path,title,ext,size,mtime_ns,sha256,status,error,pages,ocr_pages,meta,indexed_at)
-			  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(project_id,source,rel_path) DO NOTHING RETURNING id`, f.ProjectID,
-				f.Source, f.RelPath, f.Title, f.Ext, f.Size, f.MTime, f.Hash, f.Status, f.Error, f.Pages, f.OCRPages, string(f.Meta), now()).Scan(&id)
+			err = tx.QueryRowContext(ctx, `INSERT INTO documents(project_id,source,rel_path,title,ext,size,mtime_ns,sha256,status,error,warning,pages,ocr_pages,meta,indexed_at)
+			  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(project_id,source,rel_path) DO NOTHING RETURNING id`, f.ProjectID,
+				f.Source, f.RelPath, f.Title, f.Ext, f.Size, f.MTime, f.Hash, f.Status, f.Error, f.Warning, f.Pages, f.OCRPages, string(f.Meta), now()).Scan(&id)
 		} else {
-			err = tx.QueryRowContext(ctx, `UPDATE documents SET title=?,ext=?,size=?,mtime_ns=?,sha256=?,status=?,error=?,pages=?,ocr_pages=?,meta=?,indexed_at=?
+			err = tx.QueryRowContext(ctx, `UPDATE documents SET title=?,ext=?,size=?,mtime_ns=?,sha256=?,status=?,error=?,warning=?,pages=?,ocr_pages=?,meta=?,indexed_at=?
 			  WHERE id=? AND project_id=? AND status=? AND status!='excluded' AND mtime_ns=? AND sha256=? RETURNING id`,
-				f.Title, f.Ext, f.Size, f.MTime, f.Hash, f.Status, f.Error, f.Pages, f.OCRPages, string(f.Meta), now(),
+				f.Title, f.Ext, f.Size, f.MTime, f.Hash, f.Status, f.Error, f.Warning, f.Pages, f.OCRPages, string(f.Meta), now(),
 				old.ID, f.ProjectID, old.Status, old.MTime, old.Hash).Scan(&id)
 		}
 		if err == sql.ErrNoRows {
@@ -145,7 +145,7 @@ func (d *DB) ReplaceFile(ctx context.Context, old, f FileState, chunks []core.Ch
 
 func (d *DB) MarkMissing(ctx context.Context, old FileState) error {
 	return d.write(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `UPDATE documents SET status='missing',error='' WHERE id=? AND status=? AND status != 'excluded' AND mtime_ns=? AND sha256=?`,
+		result, err := tx.ExecContext(ctx, `UPDATE documents SET status='missing',error='', warning='' WHERE id=? AND status=? AND status != 'excluded' AND mtime_ns=? AND sha256=?`,
 			old.ID, old.Status, old.MTime, old.Hash)
 		if err != nil {
 			return err

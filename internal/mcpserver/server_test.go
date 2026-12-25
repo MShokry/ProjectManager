@@ -338,3 +338,14 @@ func TestPortfolioSummaryCitesZeroCountsOnlyInPortfolio(t *testing.T) {
 		t.Fatalf("project scope: %+v %v", got, err)
 	}
 }
+
+func TestListDocumentsShowsExtractionWarnings(t *testing.T) {
+	s, p, _, _, _ := setup(t)
+	s.Docs[0].Warning = "1 attachment not read: a.zip"
+	cfg := Config{Store: s, ProjectID: p.ID}
+	out, isErr := call(t, cfg, "list_documents", `{}`)
+	if isErr || !strings.Contains(out, `"warning":"1 attachment not read: a.zip"`) ||
+		!strings.Contains(out, `"status":"ready"`) {
+		t.Fatal(out, isErr)
+	}
+}

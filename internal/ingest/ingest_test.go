@@ -367,3 +367,68 @@ func TestVisionResultsBecomeSearchable(t *testing.T) {
 		}
 	}
 }
+
+func TestCSVLocatorCountsPhysicalLines(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "data.csv")
+	data := "\nItem,Owner\n\n\"Two\nlines\",Ali\n\nFinal,Nora\n"
+	if err := os.WriteFile(file, []byte(data+`"Another
+multiline",Sam`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := extract.File(t.Context(), file, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunks, err := chunk(t.Context(), out.Parts)
+	if err != nil || len(chunks) != 1 || chunks[0].Locator != "sheet CSV, rows 2-9" || !strings.Contains(chunks[0].Body, "Final | Nora") {
+		t.Fatalf("%#v %v", chunks, err)
+	}
+}
+
+func TestIngestPersistsAndClearsExtractionWarning(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "warn.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p, err := db.CreateProject(ctx, core.Project{Slug: "warnings", Name: "Warnings", RootDir: filepath.Join(t.TempDir(), "root")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(p.DocsDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(p.DocsDir, "minutes.eml")
+	msg := `Subject: Minutes
+Content-Type: multipart/mixed; boundary=x
+
+--x
+Content-Type: text/plain
+
+Budget approval
+--x
+Content-Type: application/zip
+Content-Disposition: attachment; filename=a.zip
+
+omitted
+--x--
+`
+	worker := New(db, nil, nil)
+	for _, tc := range []struct{ data, warn string }{{msg, "1 attachment not read: a.zip"}, {"Subject: Minutes\n\nBudget approval", ""}} {
+		if err := os.WriteFile(file, []byte(tc.data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := worker.scan(ctx, p.ID, true, &core.IngestStatus{}); err != nil {
+			t.Fatal(err)
+		}
+		docs, err := db.Documents(ctx, p.ID)
+		if err != nil || len(docs) != 1 || docs[0].Warning != tc.warn || docs[0].Status != "ready" || docs[0].Error != "" {
+			t.Fatalf("documents %#v %v", docs, err)
+		}
+		hits, err := db.Search(ctx, p.ID, "budget approval", 1)
+		if err != nil || len(hits) != 1 || hits[0].Excerpt != "Budget approval" {
+			t.Fatalf("%#v %v", hits, err)
+		}
+	}
+}

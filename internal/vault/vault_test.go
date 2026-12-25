@@ -190,3 +190,30 @@ func TestSyncCancelsWhileVaultLockIsHeld(t *testing.T) {
 		t.Fatalf("sync after releasing the lock: %+v %v", res, err)
 	}
 }
+
+func TestSyncLongUnicodeFilename(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "pm.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p, err := db.CreateProject(ctx, core.Project{Slug: "emoji", Name: "Emoji", RootDir: filepath.Join(t.TempDir(), "root")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kind, title := "task", strings.Repeat("📌", 70)
+	r, err := db.CreateRecord(ctx, p.ID, core.RecordPatch{Kind: &kind, Title: &title})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := New(db).Sync(ctx, p.ID)
+	if err != nil || got.Written != 2 {
+		t.Fatalf("%#v %v", got, err)
+	}
+	path := filepath.Join(p.RootDir, "vault", notePath("Tasks", title, " ("+idFor("r", r.ID)+")"))
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), title) {
+		t.Fatalf("%s: %v", path, err)
+	}
+}

@@ -166,6 +166,7 @@ func (s *Store) ExcludeDocument(_ context.Context, pid, id int64, ex bool) error
 			s.Docs[i].Status = "pending"
 			if ex {
 				s.Docs[i].Status = "excluded"
+				s.Docs[i].Error, s.Docs[i].Warning = "", ""
 			}
 			return nil
 		}

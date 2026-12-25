@@ -164,13 +164,6 @@ func Check(ctx context.Context, s core.Store, sessionID string, projectIDs []int
 		}
 		if !b.keep {
 			switch {
-			case b.table && b.kind == text:
-				pipes := strings.Repeat("|", strings.Count(b.raw, "|"))
-				if prevIdx >= 0 && blocks[prevIdx].group == b.group {
-					out[len(out)-1] += pipes
-				} else {
-					prefix += pipes
-				}
 			case i == 0 || blocks[i-1].group != b.group:
 				prefix = listItem.FindString(b.raw)
 			}
@@ -312,7 +305,14 @@ func split(raw string) []*block {
 	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
 	var out []*block
 	var open *block // paragraph or list item that may take more lines
-	blank := false
+	blank, table := false, false
+	var continuation []string
+	finish := func() {
+		if len(continuation) != 0 {
+			open.raw = strings.Join(continuation, "\n")
+			continuation = nil
+		}
+	}
 	add := func(b *block) *block {
 		b.blank = blank && len(out) > 0
 		blank = false
@@ -322,8 +322,14 @@ func split(raw string) []*block {
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
 		t := strings.TrimSpace(line)
+		separator := strings.Contains(t, "|") && tableSep.MatchString(t)
+		tableHeader := strings.Contains(t, "|") && i+1 < len(lines) &&
+			strings.Contains(lines[i+1], "|") && tableSep.MatchString(lines[i+1])
+		isRow := strings.HasPrefix(t, "|") || tableHeader || table && strings.Contains(t, "|")
+		table = isRow
 		switch {
 		case t == "":
+			finish()
 			open, blank = nil, true
 		case strings.HasPrefix(t, "```"):
 			// A code block is one statement, without its fences.
@@ -331,34 +337,47 @@ func split(raw string) []*block {
 			for i++; i < len(lines) && !strings.HasPrefix(strings.TrimSpace(lines[i]), "```"); i++ {
 				body = append(body, lines[i])
 			}
+			finish()
 			open = nil
 			if len(body) > 0 {
 				add(&block{kind: text, raw: strings.Join(body, "\n")})
 			}
 		case heading.MatchString(line):
+			finish()
 			open = nil
 			add(&block{kind: head, level: len(heading.FindStringSubmatch(line)[1]), raw: line})
-		case strings.HasPrefix(t, "|"):
+		case isRow:
+			finish()
 			open = nil
 			k := text
-			if tableSep.MatchString(t) || i+1 < len(lines) && strings.Contains(lines[i+1], "|") && tableSep.MatchString(strings.TrimSpace(lines[i+1])) {
+			if separator || tableHeader {
 				k = tHead
+			}
+			if !strings.HasPrefix(t, "|") {
+				line = "| " + t
 			}
 			add(&block{kind: k, raw: line, table: true})
 		case isMissing(t):
+			finish()
 			open = nil
 			add(&block{kind: missing, raw: strings.TrimRight(refGroup.ReplaceAllString(line, ""), " ")})
 		case isIntro(t):
+			finish()
 			open = nil
 			add(&block{kind: intro, raw: line})
 		case listItem.MatchString(line):
+			finish()
 			open = add(&block{kind: text, raw: line})
 		case open != nil:
-			open.raw += "\n" + line
+			if len(continuation) == 0 {
+				continuation = append(continuation, open.raw)
+			}
+			continuation = append(continuation, line)
 		default:
 			open = add(&block{kind: text, raw: line})
 		}
 	}
+	finish()
 	return out
 }
 
@@ -385,10 +404,18 @@ var (
 		`(?: (?:based on|from) the (?:latest )?(?:minutes|meeting minutes|documents))?(?: if (?:you want|you'd like))?$` +
 		`|^(?:هل تريد مني أن |هل ترغب في أن |يمكنني |هل |أستطيع )(?:أقترح|اقتراح|أسأل|السؤال)` +
 		`(?: (?:تغييرًا|تغييراً|تغيير|تحديثًا|تحديثاً|تحديث|مهمة|مهام|سؤالًا|سؤالاً|سؤال|الفريق))?(?: إذا أردت)?$`)
-	urlToken           = regexp.MustCompile(`(?i)(?:(?:[a-z][a-z0-9+.-]*://|www\.)[^\s<>"|\[\]]+|(?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|io|co|eg)(?:/[^\s<>"|\[\]]*)?)`)
-	abbreviation       = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|e\.g|i\.e|no|fig|inc|ltd|approx|dept|p|pp|cf|al|corp|ave|a\.m|p\.m|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|أ|ص|م|د|هـ)\.$`)
-	dottedAbbreviation = regexp.MustCompile(`(?i)^(?:e\.g|i\.e|[ap]\.m)\.(?:$|[^\p{L}])`)
-	initials           = regexp.MustCompile(`(?:^|[^\p{L}])(?:[A-Z]\.)+$`)
+	urlToken             = regexp.MustCompile(`(?i)(?:(?:[a-z][a-z0-9+.-]*://|www\.)[^\s<>"|\[\]]+|(?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|io|co|eg)(?:/[^\s<>"|\[\]]*)?)`)
+	titlePrefix          = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:mr|mrs|ms|dr|prof|sr)\.$`)
+	inlineAbbreviation   = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:etc|e\.g|i\.e|vs|a\.m|p\.m)\.$`)
+	numberedAbbreviation = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:no|fig|p|pp)\.$`)
+	initial              = regexp.MustCompile(`(?:^|[^\p{L}])([A-Z])\.$`)
+	nextInitial          = regexp.MustCompile(`^[A-Z]\.`)
+	nameContext          = regexp.MustCompile(`(?:^|[^\p{L}])(?:(?i:mr|ms|mrs|dr|prof)\.\s+|[A-Z]\.\s*)[A-Z]\.$`)
+	nameLead             = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:by|contact|ask|attn:)\s+[A-Z]\.$`)
+	surname              = regexp.MustCompile(`^\p{Lu}[\p{L}'’–-]+`)
+	lowercaseStarter     = regexp.MustCompile(`^(?:the|then|there|this|these|they|he|she|we|it|you)(?:$|[^\p{L}])`)
+	sentenceStarter      = regexp.MustCompile(`^(?:A|An|And|But|He|I|It|She|That|The|Then|There|These|They|This|Those|We|When|Yet|You)(?:$|[^\p{L}])`)
+	leadingRef           = regexp.MustCompile(`^` + refGroup.String())
 )
 
 func hasDigits(text string) bool { return strings.IndexFunc(text, unicode.IsDigit) >= 0 }
@@ -398,13 +425,48 @@ func isNotice(line string, proposed bool) bool {
 	return !hasDigits(line) && (offer.MatchString(line) || proposed && approval.MatchString(line))
 }
 
+const sentenceClosers = "\"'”’»›\x60*_)]}）】」』"
+
+func abbreviationContinues(prefix, suffix string) bool {
+	// Bound look-behind work independently of the sentence length.
+	if len(prefix) > 128 {
+		prefix = prefix[len(prefix)-128:]
+	}
+	rest := strings.TrimLeft(suffix, " \t")
+	next, _ := utf8.DecodeRuneInString(rest)
+	switch {
+	case unicode.IsDigit(next):
+		return numberedAbbreviation.MatchString(prefix)
+	case unicode.IsLower(next):
+		return !lowercaseStarter.MatchString(rest) && (inlineAbbreviation.MatchString(prefix) || nameContext.MatchString(prefix))
+	case unicode.IsUpper(next):
+		if titlePrefix.MatchString(prefix) {
+			return nextInitial.MatchString(rest) || !sentenceStarter.MatchString(rest)
+		}
+		if !initial.MatchString(prefix) {
+			return false
+		}
+		return nextInitial.MatchString(rest) || !sentenceStarter.MatchString(rest) &&
+			(nameContext.MatchString(prefix) || surname.MatchString(rest) && nameLead.MatchString(prefix))
+	}
+	return false
+}
+
 // sentences splits prose while preserving punctuation and citation placement.
 func sentences(b *block) []*block {
+	if b.table {
+		return []*block{b}
+	}
 	raw := b.raw
 	var out []*block
 	start, skip := 0, 0
 	newline := false
 	linkRanges := urlToken.FindAllStringIndex(raw, -1)
+	linkIndex := 0
+	markerEnd := 0
+	if marker := listItem.FindStringIndex(raw); marker != nil {
+		markerEnd = marker[1]
+	}
 	for _, link := range linkRanges {
 		link[1] = link[0] + len(strings.TrimRight(raw[link[0]:link[1]], ".!?؟۔,)"))
 	}
@@ -431,25 +493,29 @@ func sentences(b *block) []*block {
 			continue
 		}
 		end := i + utf8.RuneLen(r)
-		if r != '\n' && slices.ContainsFunc(linkRanges, func(link []int) bool { return i >= link[0] && i < link[1] }) {
+		for linkIndex < len(linkRanges) && i >= linkRanges[linkIndex][1] {
+			linkIndex++
+		}
+		if r != '\n' && linkIndex < len(linkRanges) && i >= linkRanges[linkIndex][0] {
 			continue
 		}
 		if r == '.' {
-			prev, _ := utf8.DecodeLastRuneInString(raw[:i])
 			next, _ := utf8.DecodeRuneInString(raw[end:])
-			marker := listItem.FindStringIndex(raw[start:])
-			if marker != nil && end-start < marker[1] || unicode.IsDigit(prev) && unicode.IsDigit(next) ||
-				abbreviation.MatchString(raw[start:end]) || initials.MatchString(raw[start:end]) ||
-				i > 0 && dottedAbbreviation.MatchString(raw[i-1:]) {
+			tail := raw[end:]
+			if tail != "" && !unicode.IsSpace(next) && !strings.ContainsRune(sentenceClosers, next) &&
+				!(next == '[' && leadingRef.MatchString(tail)) {
+				continue
+			}
+			if end < markerEnd || abbreviationContinues(raw[start:end], tail) {
 				continue
 			}
 		}
 		// Consume repeated terminators, closing quotes and any immediately
 		// following reference groups before moving on to the next sentence.
-		end += len(raw[end:]) - len(strings.TrimLeft(raw[end:], ".!?؟۔\"'”’*_`)"))
+		end += len(raw[end:]) - len(strings.TrimLeft(raw[end:], ".!?؟۔"+sentenceClosers))
 		for {
 			rest := strings.TrimLeftFunc(raw[end:], unicode.IsSpace)
-			m := refGroup.FindStringIndex(rest)
+			m := leadingRef.FindStringIndex(rest)
 			if m == nil || m[0] != 0 {
 				break
 			}

@@ -79,7 +79,7 @@ func TestTextAndOfficeFixtures(t *testing.T) {
 		{fixture(t, "notes.md", []byte("# Overview\n"+bilingual+"\n\n```\n# Code\n```\n")), "heading Overview", nil},
 		{fixture(t, "report.html", []byte("<html><head><title>hidden</title></head><body><h1>Overview</h1><p>Engineering <b>schedule</b> أحمد المشروع</p><script>hidden</script></body></html>")), "heading Overview", nil},
 		{fixture(t, "data.csv", []byte("Header,Owner\nEngineering schedule,أحمد المشروع\n")), "sheet CSV", nil},
-		{fixture(t, "mail.eml", []byte("From: Owner <owner@example.test>\r\nSubject: =?UTF-8?Q?Project_report?=\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n"+bilingual+"\r\n--b\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<p>hidden alternative</p>\r\n--b--\r\n")), "body", func(r Result) {
+		{fixture(t, "mail.eml", []byte("From: Owner <owner@example.test>\r\nSubject: =?UTF-8?Q?Project_report?=\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n"+bilingual+"\r\n--b\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<p>additional alternative</p>\r\n--b--\r\n")), "body", func(r Result) {
 			var meta map[string]string
 			if err := json.Unmarshal(r.Meta, &meta); err != nil || meta["subject"] != "Project report" || !strings.Contains(meta["from"], "owner@example.test") {
 				t.Fatalf("mail metadata: %s (%v)", r.Meta, err)

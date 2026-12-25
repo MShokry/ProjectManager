@@ -36,6 +36,7 @@ type Document struct {
 	Size      int64           `json:"size"`
 	Status    string          `json:"status"`
 	Error     string          `json:"error"`
+	Warning   string          `json:"warning"`
 	Pages     int             `json:"pages"`
 	OCRPages  int             `json:"ocr_pages"`
 	Meta      json.RawMessage `json:"meta"`

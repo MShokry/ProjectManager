@@ -78,6 +78,7 @@ CREATE TABLE documents(
   size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, sha256 TEXT NOT NULL,
   status TEXT NOT NULL,                   -- pending|processing|ready|needs_ocr|failed|missing|excluded
   error TEXT NOT NULL DEFAULT '',
+  warning TEXT NOT NULL DEFAULT '',        -- readable document with omitted content
   pages INTEGER NOT NULL DEFAULT 0, ocr_pages INTEGER NOT NULL DEFAULT 0,
   meta TEXT NOT NULL DEFAULT '{}',        -- e.g. {"from":"","to":"","date":"","subject":""}
   indexed_at TEXT NOT NULL DEFAULT '',
@@ -199,6 +200,7 @@ type Document struct {
 	Size      int64           `json:"size"`
 	Status    string          `json:"status"`
 	Error     string          `json:"error"`
+	Warning   string          `json:"warning"`
 	Pages     int             `json:"pages"`
 	OCRPages  int             `json:"ocr_pages"`
 	Meta      json.RawMessage `json:"meta"`
@@ -494,15 +496,18 @@ vault.New(s core.Store) *vault.Vault
 - **Replace** a document's chunks in one transaction, after extraction succeeded.
 - **Limits**: 60 s per file without OCR, 200 MB unzipped, 2,000 pages, `recover` around every extractor.
 - **Chunks**: about 1,200 characters, 150 overlap, cut at headings, then paragraphs, then sentences. Never across pages, slides or sheets. Spreadsheet chunks repeat the header row.
-- **PDF**: on macOS the helper (PDFKit) returns text per page; on Windows use ledongthuc. OCR a page if it has under 20 letters or over 15% replacement, private-use or control characters. No engine: index the good pages and set `needs_ocr`.
+- **Partial extraction**: a readable file with omitted content carries a warning in its document metadata, the Documents table and `list_documents`. A warning alone leaves the status `ready`.
+- **Text and Office**: HTML closes an implicit head at body content and separates text across block boundaries. CSV locators use physical file line numbers, including blank lines and lines inside quoted records. DOCX indexes headers, footers, footnotes, endnotes and comments with separate locators, deduplicates identical headers and footers, and takes text-box content from the primary markup. PPTX adds speaker notes and readable chart and SmartArt text per slide. XLSX displays date, time and percent formats from workbook styles and the date system. It indexes merged-cell text at its anchor, warns on formulas with no saved value, and skips non-worksheet sheets with a warning.
+- **Email**: bounded MIME traversal indexes forwarded messages, text, CSV, HTML and Office attachments in memory. Unsupported or unread attachments are named in the warning, including PDF attachments because the isolated PDF reader requires a file.
+- **PDF**: on macOS PDFKit returns text per page. The isolated ledongthuc reader is the fallback and identifies structurally blank pages. Try OCR on short or unusable native text when available. Keep the native text unless OCR produces better text. A nonblank page without usable text sets `needs_ocr`.
 - **Mac helper**: `pm-ocr info` | `pm-ocr pdftext <file>` | `pm-ocr ocr <file> [--pages 2,5]`. Output is JSON lines `{"page":1,"text":"..."}`; `info` prints `{"languages":[...]}`. Vision, accurate level, languages `ar-SA` and `en-US`, pages at 200 dpi. The universal binary is committed under `internal/ocr/assets/` and unpacked when its hash differs.
 - **Windows**: `powershell.exe` (5.1) `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ocr.ps1`, the same arguments and output, UTF-8 without BOM. `-ExecutionPolicy Bypass` covers only our own script. Run once per language (Arabic, English) and keep the result with more letters. Scale to `MaxImageDimension`.
 - **Normalise** (index and query): NFKC, lower case, remove tashkeel and tatweel, أ إ آ ٱ to ا, ى to ي, ة to ه, ؤ to و, ئ to ي, Arabic digits to 0-9. Then strip one prefix of وال بال كال فال لل ال if at least 3 letters remain.
-- **Search**: quote each term so FTS syntax cannot be injected. Run all terms with AND, then fill up with OR. Weights: title 5, heading 3, body 1. At most 3 hits per document while others match. An empty query returns no hits.
+- **Search**: quote each term so FTS syntax cannot be injected. Run all terms with AND, then fill up with OR. Weights: title 5, heading 3, body 1. At most 3 hits per document while others match. An empty query returns no hits. A body excerpt contains up to 500 original characters. Prefer windows covering the most distinct query terms, then the rarest within the body, ignoring English and Arabic stop words. Title-only and heading-only matches use the body start when available.
 
 ### Vault
 `Home.md`, `Documents/`, `People/`, `Tasks/`, `Risks/` (risks, issues, assumptions, dependencies), `Decisions/`, `Milestones/`, `Meetings/`, `Changes/`, `Topics/`, `Notes/`.
-- File names: title with characters illegal on Windows removed, at most 80 characters, plus ` (r34)` or ` (d12)`. People and topics use the plain name.
+- File names: title with characters illegal on Windows removed, at most 80 characters and 230 UTF-8 bytes in the stem, plus ` (r34)` or ` (d12)`. People and topics use the plain name.
 - Front matter: `pm_managed: true`, `pm_id`, `pm_hash`. `pm_hash` is the SHA-256 of the file without that line. If it does not match the file on disk, the user edited it: leave the file and list it in `kept`. Files without `pm_managed` are never touched. Removal follows the same rule.
 - Document notes hold metadata, headings and links. Links from sources, people and e-mail headers use `[[path|title]]`. Home groups notes by section and shows record statuses and due dates.
 - Topics: headings that occur in at least 2 documents, at most 30. No agent involved.
@@ -609,7 +614,7 @@ The portfolio prompt replaces line 1 with "several projects", tells the agent to
 |---|---|---|
 | `kb_search` | `query`, `limit` (default 6, maximum 10) | `{"hits":[{"ref":"c:12","doc","where","text"}]}` |
 | `kb_read` | `ref`, `around` 0 to 2 (default 1) | `{"chunks":[{"ref","doc","where","text"}]}` |
-| `list_documents` | `filter?` | `{"documents":[{"title","type","pages","status"}]}`; no refs |
+| `list_documents` | `filter?` | `{"documents":[{"title","type","pages","status","warning"}]}`; no refs |
 | `list_records` | `kind?`, `status?` (or `open`), `owner?`, `due_before?`, `text?` | `{"records":[{"ref":"r:34","kind","title","status","owner","due","priority","body"}],"count"}`; body cut at 300 |
 | `get_record` | `ref` | full record with sources |
 | `propose_change` | `action`, `ref?`, `fields` (RecordPatch), `source_refs`, `reason` | `{"proposal_id":5,"status":"pending"}` |
@@ -631,7 +636,7 @@ type Result struct {
 func Check(ctx context.Context, s core.Store, sessionID string, projectIDs []int64, portfolio, proposed bool, question, raw string) (Result, error)
 ```
 1. Trimmed text is `NOT_FOUND`: `not_found`.
-2. Split prose at sentence terminators and newlines, preserving decimals, dates, initials, common abbreviations, URLs and list markers. A ref immediately after a terminator belongs to the preceding sentence. A list item or table row without a sentence break is one unit.
+2. Split prose at sentence terminators and newlines. A period can end a sentence before whitespace, end of text, closing punctuation or a ref group. Preserve periods within file names, versions, addresses and URLs. Recognize abbreviations and initials only where the surrounding text supports them. A ref immediately after a terminator belongs to the preceding sentence. Each table row is one unit with its refs.
 3. Refs must have been retrieved in the session and still belong to an allowed project. Project summary refs apply only in portfolio chat.
 4. Remove each unsupported sentence and count the removal. Short headings and intros can stay with at most eight words and no digits. A standalone approval notice can stay if the turn made a proposal. Standalone offers to propose or ask can stay. Both exceptions require no digits. Keep `Missing:` lines verbatim when every number occurs in the question or in retrieved text.
 5. Compare numbers per sentence against its own cited text. Unsupported numbers mark that citation occurrence `number_not_in_source`. English and Arabic month names compare as numbers.

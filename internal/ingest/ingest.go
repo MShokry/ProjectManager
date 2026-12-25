@@ -330,6 +330,7 @@ func (i *Ingestor) process(ctx context.Context, projectID int64, file candidate,
 		if result.NeedsOCR {
 			doc.Status = "needs_ocr"
 		}
+		doc.Warning = trimRunes(result.Warning, 2000)
 		doc.Error, doc.Pages, doc.OCRPages, doc.Meta = trimRunes(result.Error, 2000), result.Pages, result.OCRPages, result.Meta
 	}
 	return true, doc.Status == "failed", i.db.ReplaceFile(ctx, old, doc, chunks)

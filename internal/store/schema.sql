@@ -20,6 +20,7 @@ CREATE TABLE documents(
   size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, sha256 TEXT NOT NULL,
   status TEXT NOT NULL,                   -- pending|processing|ready|needs_ocr|failed|missing|excluded
   error TEXT NOT NULL DEFAULT '',
+  warning TEXT NOT NULL DEFAULT '',
   pages INTEGER NOT NULL DEFAULT 0, ocr_pages INTEGER NOT NULL DEFAULT 0,
   meta TEXT NOT NULL DEFAULT '{}',        -- e.g. {"from":"","to":"","date":"","subject":""}
   indexed_at TEXT NOT NULL DEFAULT '',

@@ -130,8 +130,8 @@ func (b *sectionBuilder) flush() {
 			locator = "heading " + b.heading
 		}
 		b.parts = append(b.parts, Part{Locator: locator, Heading: b.heading, Text: text})
-		b.body.Reset()
 	}
+	b.body.Reset()
 }
 
 func markdown(ctx context.Context, text string) (Result, error) {
@@ -176,8 +176,18 @@ func htmlParts(ctx context.Context, text string) (Result, error) {
 	var b sectionBuilder
 	var title strings.Builder
 	var headingTag, ignored string
+	var inHead bool
+	var templateDepth int
+	separator := func(s string) {
+		if headingTag != "" {
+			title.WriteString(s)
+		} else if b.body.Len() > 0 {
+			b.body.WriteString(s)
+		}
+	}
 	for {
-		switch z.Next() {
+		token := z.Next()
+		switch token {
 		case html.ErrorToken:
 			if z.Err() != io.EOF {
 				return Result{}, z.Err()
@@ -187,54 +197,90 @@ func htmlParts(ctx context.Context, text string) (Result, error) {
 			}
 			b.flush()
 			return Result{Parts: b.parts}, nil
-		case html.StartTagToken, html.SelfClosingTagToken:
+		case html.StartTagToken, html.SelfClosingTagToken, html.EndTagToken:
 			tag, _ := z.TagName()
 			name := string(tag)
+			closing := token == html.EndTagToken
 			if ignored != "" {
+				if closing && ignored == name {
+					ignored = ""
+				}
 				continue
 			}
+			if name == "template" {
+				if closing {
+					templateDepth = max(0, templateDepth-1)
+				} else if token == html.StartTagToken {
+					templateDepth++
+				}
+				continue
+			}
+			if templateDepth > 0 {
+				continue
+			}
+			if name == "head" {
+				inHead = !closing && token == html.StartTagToken
+				continue
+			}
+			if inHead {
+				switch name {
+				case "base", "basefont", "bgsound", "link", "meta":
+					continue
+				case "title", "script", "style", "noframes", "noscript":
+					if token == html.StartTagToken {
+						ignored = name
+					}
+					continue
+				default:
+					if closing {
+						continue
+					}
+					inHead = false
+				}
+			}
 			switch name {
-			case "script", "style", "head", "template":
-				if z.Raw()[len(z.Raw())-2] != '/' {
+			case "script", "style":
+				// A self-closing flag on an HTML raw-text element is ignored.
+				if !closing {
 					ignored = name
 				}
 			case "h1", "h2", "h3", "h4", "h5", "h6":
-				if headingTag != "" {
+				if headingTag != "" && (!closing || headingTag == name) {
 					b.headingStart(title.String())
+					headingTag = ""
 				}
-				headingTag = name
-				title.Reset()
+				if token == html.StartTagToken {
+					headingTag = name
+					title.Reset()
+				}
 			case "br":
-				b.body.WriteByte('\n')
-			case "p", "div", "li", "section", "tr", "blockquote", "pre":
-				if headingTag == "" && b.body.Len() > 0 {
-					b.body.WriteString("\n\n")
-				}
+				separator("\n")
+			case "address", "article", "aside", "blockquote", "caption", "center", "dd", "details",
+				"dialog", "dir", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer",
+				"form", "header", "hgroup", "hr", "legend", "li", "main", "menu", "nav", "ol",
+				"p", "pre", "section", "summary", "table", "tbody", "thead", "tfoot", "tr", "ul":
+				separator("\n\n")
 			case "td", "th":
-				if b.body.Len() > 0 {
-					b.body.WriteByte('\t')
-				}
-			}
-		case html.EndTagToken:
-			tag, _ := z.TagName()
-			if ignored == string(tag) {
-				ignored = ""
-			}
-			if headingTag == string(tag) {
-				b.headingStart(title.String())
-				headingTag = ""
+				separator("\t")
 			}
 		case html.TextToken:
-			if ignored != "" {
+			if ignored != "" || templateDepth > 0 {
 				continue
 			}
+			value := z.Text()
+			if inHead {
+				if strings.TrimSpace(string(value)) == "" {
+					continue
+				}
+				inHead = false
+			}
 			if headingTag != "" {
-				title.Write(z.Text())
+				title.Write(value)
 			} else {
-				b.body.Write(z.Text())
+				b.body.Write(value)
 			}
 		}
-		if len(b.parts) > 100000 || b.body.Len() > maxText {
+		if len(b.parts) > 100000 || b.body.Len() > maxText || title.Len() > maxText {
 			return Result{}, errors.New("HTML content exceeds extraction limits")
 		}
 	}
@@ -245,6 +291,7 @@ func csvParts(ctx context.Context, text string) (Result, error) {
 	r.FieldsPerRecord = -1
 	sheet := Part{Locator: "sheet CSV"}
 	total := 0
+	offset, physicalLine := 0, 1
 	for {
 		row, err := r.Read()
 		if err == io.EOF {
@@ -257,7 +304,17 @@ func csvParts(ctx context.Context, text string) (Result, error) {
 		if total > 1_500_000 {
 			return Result{}, errors.New("CSV has too many cells")
 		}
+		first, _ := r.FieldPos(0)
+		end := int(r.InputOffset())
+		consumed := text[offset:end]
+		physicalLine += strings.Count(consumed, "\n")
+		last := physicalLine
+		if strings.HasSuffix(consumed, "\n") {
+			last--
+		}
+		offset = end
 		sheet.Rows = append(sheet.Rows, row)
+		sheet.RowLines = append(sheet.RowLines, LineRange{First: first, Last: last})
 	}
 	return Result{Parts: []Part{sheet}}, nil
 }

@@ -1,0 +1,37 @@
+From: Ziad Karam <ziad@cedar.example>
+To: pm@cedar.example
+Subject: Fwd: Approval
+Date: Tue, 15 Dec 2026 10:00:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============1855673273953220374=="
+
+--===============1855673273953220374==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+See the forwarded message.
+
+--===============1855673273953220374==
+Content-Type: message/rfc822
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+Content-Disposition: attachment
+
+From: Huda Salem <huda@cedar.example>
+Subject: Approval
+Date: Mon, 14 Dec 2026 10:00:00 +0000
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+I approve the facade change at 41,000 USD.
+
+--===============1855673273953220374==
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="facade.dwg"
+MIME-Version: 1.0
+
+eHh4eHh4eHh4eHh4eHh4eHh4eHg=
+
+--===============1855673273953220374==--

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -110,13 +111,14 @@ func TestOpenPragmasAndBackup(t *testing.T) {
 }
 
 func TestConcurrentProcessWriter(t *testing.T) {
+	const writesPerProcess = 360
 	if path := os.Getenv("PM_TEST_WRITER_DB"); path != "" {
 		db, err := Open(t.Context(), path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer db.Close()
-		for range 40 {
+		for range writesPerProcess {
 			err := db.write(t.Context(), func(tx *sql.Tx) error {
 				// A deferred transaction would occasionally fail upgrading this
 				// read snapshot to a writer when the other process commits.
@@ -127,7 +129,7 @@ func TestConcurrentProcessWriter(t *testing.T) {
 				}
 				_, err = tx.Exec("INSERT INTO settings VALUES ('count','1') ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1")
 				if err == nil {
-					time.Sleep(time.Millisecond)
+					time.Sleep(4 * time.Millisecond)
 				}
 				return err
 			})
@@ -165,7 +167,7 @@ func TestConcurrentProcessWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if n, err := db.Setting(ctx, "count"); err != nil || n != "80" {
+	if n, err := db.Setting(ctx, "count"); err != nil || n != strconv.Itoa(2*writesPerProcess) {
 		t.Fatalf("count %q: %v", n, err)
 	}
 }
@@ -561,5 +563,69 @@ func TestClosedAtAndUncappedReportSections(t *testing.T) {
 	report, err := db.ReportSections(ctx, p.ID, "2026-12-25", "2026-12-19")
 	if err != nil || report.OpenTasks != 501 || len(report.Completed) != 1 || report.Completed[0].ID != rec.ID {
 		t.Fatalf("report: %+v %v", report, err)
+	}
+}
+
+func TestExcerptDistinctRareTermsAndBodyFallback(t *testing.T) {
+	db, _ := openTest(t)
+	p := projectTest(t, db, "excerpt")
+	sep := strings.Repeat("background ", 60)
+	start := "Owner decided. " + strings.Repeat("what is the في على ", 35)
+	body := start + " penalty " + sep + " delivery delivery " + sep + " penalty " + sep + " waivers expire on Friday."
+	doc := core.Document{ProjectID: p.ID, Source: "docs", RelPath: "contract.txt", Title: "Contract overview", Status: "ready"}
+	err := db.ReplaceFile(t.Context(), FileState{}, FileState{Document: doc}, []core.Chunk{
+		{Body: body, Heading: "Budget"},
+		{Body: start + sep + " Delivery and late penalty apply." + sep + " delivery " + sep + " penalty"},
+		{Body: start + " the penalty " + sep + " Late delivery carries a penalty." + sep + " penalty " + sep + " penalty"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"what is the penalty for late delivery في على", "waiver penalty delivery", "contract", "budget"} {
+		hits, err := db.Search(t.Context(), p.ID, query, 10)
+		if err != nil || len(hits) == 0 {
+			t.Fatal(query, hits, err)
+		}
+		for _, h := range hits {
+			var want []string
+			switch query {
+			case "contract", "budget":
+				want = []string{"Owner decided."}
+			case "what is the penalty for late delivery في على":
+				if h.Ord == 0 {
+					continue
+				}
+				want = []string{"delivery", "penalty", "late"}
+			default:
+				if h.Ord != 0 {
+					continue
+				}
+				want = []string{"waivers"}
+			}
+			if !strings.Contains(h.Body, h.Excerpt) || len([]rune(h.Excerpt)) > 500 {
+				t.Fatalf("%q invalid excerpt %q", query, h.Excerpt)
+			}
+			for _, word := range want {
+				if !strings.Contains(strings.ToLower(h.Excerpt), strings.ToLower(word)) {
+					t.Fatalf("%q ord %d missing %q in %q", query, h.Ord, word, h.Excerpt)
+				}
+			}
+			if (query == "contract" || query == "budget") && !strings.HasPrefix(h.Excerpt, start[:len("Owner decided.")]) {
+				t.Fatalf("heading or title match did not use body start: %q", h.Excerpt)
+			}
+		}
+	}
+}
+
+func TestExcerptArabicOriginalOffsets(t *testing.T) {
+	db, _ := openTest(t)
+	p := projectTest(t, db, "arabic")
+	const phrase = "تَـسْلِـيمُ المَـشْـرُوعِ"
+	body := strings.Repeat("مقدمة تجريبية ", 60) + phrase + strings.Repeat(" متابعة ", 85)
+	seedDoc(t, db, p.ID, "جدول", []string{body})
+	hits, err := db.Search(t.Context(), p.ID, "متى تسليم المشروع", 1)
+	if err != nil || len(hits) != 1 || !strings.Contains(hits[0].Excerpt, phrase) ||
+		!strings.Contains(body, hits[0].Excerpt) || len([]rune(hits[0].Excerpt)) != 500 {
+		t.Fatalf("Arabic excerpt: %#v %v", hits, err)
 	}
 }
