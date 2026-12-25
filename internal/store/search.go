@@ -10,10 +10,10 @@ import (
 	"projectmanager/internal/textnorm"
 )
 
-const rankedSearch = `SELECT ` + chunkCols + `, chunks_fts.rank
+const rankedSearch = `SELECT ` + chunkCols + `, chunks_fts.rank * (1.0 + 0.20 * d.main) AS weighted_rank
 	FROM chunks_fts JOIN chunks c ON c.id=chunks_fts.rowid JOIN documents d ON d.id=c.document_id
 	WHERE chunks_fts MATCH ? AND chunks_fts.rank MATCH 'bm25(5.0,3.0,1.0)'
-	AND c.project_id=? AND d.status IN ('ready','needs_ocr') ORDER BY rank`
+	AND c.project_id=? AND d.status IN ('ready','needs_ocr') ORDER BY weighted_rank, c.id`
 
 func (d *DB) Search(ctx context.Context, projectID int64, query string, limit int) ([]core.Hit, error) {
 	limit = min(20, max(1, limit))
@@ -56,7 +56,7 @@ func (d *DB) Search(ctx context.Context, projectID int64, query string, limit in
 		defer rows.Close()
 		for len(hits) < limit && rows.Next() {
 			var h core.Hit
-			if err := rows.Scan(&h.ID, &h.ProjectID, &h.DocumentID, &h.DocTitle, &h.Ord, &h.Locator, &h.Heading, &h.Body, &h.Score); err != nil {
+			if err := rows.Scan(&h.ID, &h.ProjectID, &h.DocumentID, &h.DocTitle, &h.Ord, &h.Locator, &h.Heading, &h.Body, &h.Main, &h.Score); err != nil {
 				return err
 			}
 			if seen[h.ID] {

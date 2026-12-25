@@ -213,6 +213,29 @@ func (s *Server) exclude(w http.ResponseWriter, r *http.Request, p core.Project)
 	return nil
 }
 
+func (s *Server) setDocumentMain(w http.ResponseWriter, r *http.Request, p core.Project) error {
+	id, err := pathID(r, "doc")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Main *bool `json:"main"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if in.Main == nil {
+		return invalid("main is required")
+	}
+	doc, err := s.Store.SetDocumentMain(detached(r.Context()), p.ID, id, *in.Main)
+	if err != nil {
+		return err
+	}
+	s.Vault.Request(p.ID)
+	writeJSON(w, 200, doc)
+	return nil
+}
+
 func (s *Server) scan(w http.ResponseWriter, r *http.Request, p core.Project) error {
 	var in struct {
 		Force bool `json:"force"`

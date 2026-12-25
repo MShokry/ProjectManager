@@ -7,6 +7,10 @@ statement. The agent is your own Claude Code, signed in with your own account.
 
 This is not an Anthropic product, and Anthropic does not endorse it.
 
+**Check the source before you act.** Answers can be wrong or incomplete. Do not
+rely on them alone for payments, contracts, deadlines or safety. This is not
+legal advice.
+
 ## Requirements
 
 - macOS, or Windows (see [Windows status](#windows-status)).
@@ -126,6 +130,28 @@ The cost shown is the CLI's estimate, not a bill. If `ANTHROPIC_API_KEY` or
 - The app is meant for your own use with your own login. Before giving or selling
   it to others, ask Anthropic which sign-in it must use.
 
+## Main documents
+
+On the Documents page, mark the sources you rely on as **Main document**. Both
+project files and notes from `vault/Notes` start as supporting. Main documents
+appear first in the list and carry a little more weight in search. If sources
+disagree, answers prioritize the main document and cite the supporting account
+too. Answers cite both accounts when the documents have equal weight.
+
+## Updates
+
+Application settings show the current version, the automatic-check toggle and
+**Check now**. Updates are available in builds made with a release public key.
+A newer version appears in a banner with its release notes. **Later** dismisses
+that version. **Update** installs it when the app is idle and opens the dashboard
+again. The update check contacts GitHub and sends no project data.
+
+Stop the dashboard before running `pm rollback` to restore the previous program.
+If the database schema is too new for that program, `pm rollback --database`
+restores the matching pre-update backup and saves a copy of the current
+database next to it. Changes since the update are in that saved copy.
+See [the release guide](docs/RELEASING.md) for packaging instructions.
+
 ## Commands
 
 ```
@@ -133,6 +159,7 @@ pm [serve] [--port N] [--no-open]
 pm doctor
 pm scan [--force] <project-slug>
 pm backup <file>
+pm rollback [--database]
 pm version
 ```
 
@@ -145,7 +172,7 @@ database; your documents and vaults are ordinary files, back them up as usual.
 
 **Untested.** The Windows program is cross-compiled and passes `go vet`, but it
 has not been run on Windows. That includes OCR, opening the Remote Control
-terminal and stopping a running question.
+terminal, stopping a running question and restarting after an update.
 
 ## Development
 
@@ -154,6 +181,16 @@ export CGO_ENABLED=0
 go vet ./... && go test ./...
 ```
 
-The dashboard interaction tests use Node.js when it is available.
+The dashboard interaction tests use Node.js when it is available. The macOS
+update test builds two programs with an ephemeral test key and uses a loopback
+HTTPS release server. Use `go test -short ./...` to skip those two builds.
 
 The design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Licence
+
+Copyright (C) 2026 Mahmoud Shokry. Licensed under the GNU Affero General Public
+License, version 3 only; see [LICENSE](LICENSE). The program comes **without any
+warranty**, and the authors are not liable for damage from its use, as far as the
+law allows (sections 15 and 16). Libraries it contains are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

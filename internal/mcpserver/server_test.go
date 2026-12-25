@@ -307,15 +307,19 @@ func (s excerptStore) Search(context.Context, int64, string, int) ([]core.Hit, e
 func TestSearchCitationShowsReturnedExcerpt(t *testing.T) {
 	s, a, _, id, _ := setup(t)
 	chunk := s.ChunkList[0]
+	chunk.Main = true
 	chunk.Body = strings.Repeat("padding ", 400) + "Relevant passage"
 	s.ChunkList[0] = chunk
 	cfg := Config{Store: excerptStore{s, []core.Hit{{Chunk: chunk, Excerpt: "Relevant passage"}}}, ProjectID: a.ID, SessionID: "s", TurnID: "t"}
-	if out, failed := call(t, cfg, "kb_search", `{"query":"relevant"}`); failed || !strings.Contains(out, "Relevant passage") {
+	if out, failed := call(t, cfg, "kb_search", `{"query":"relevant"}`); failed || !strings.Contains(out, "Relevant passage") || !strings.Contains(out, `"main":true`) {
 		t.Fatal(out)
 	}
 	checked, err := ground.Check(t.Context(), s, "s", []int64{a.ID}, false, false, "", fmt.Sprintf("Relevant [c:%d].", id))
-	if err != nil || checked.Status != ground.Grounded || checked.Citations[0].Text != "Plan | p. 1\nRelevant passage" {
+	if err != nil || checked.Status != ground.Grounded || checked.Citations[0].Text != "Plan | p. 1\nRelevant passage" || !checked.Citations[0].Main {
 		t.Fatalf("checked: %+v %v", checked, err)
+	}
+	if out, failed := call(t, cfg, "kb_read", fmt.Sprintf(`{"ref":"c:%d","around":0}`, id)); failed || !strings.Contains(out, `"main":true`) {
+		t.Fatal(out)
 	}
 }
 
@@ -341,11 +345,12 @@ func TestPortfolioSummaryCitesZeroCountsOnlyInPortfolio(t *testing.T) {
 
 func TestListDocumentsShowsExtractionWarnings(t *testing.T) {
 	s, p, _, _, _ := setup(t)
+	s.Docs[0].Main = true
 	s.Docs[0].Warning = "1 attachment not read: a.zip"
 	cfg := Config{Store: s, ProjectID: p.ID}
 	out, isErr := call(t, cfg, "list_documents", `{}`)
 	if isErr || !strings.Contains(out, `"warning":"1 attachment not read: a.zip"`) ||
-		!strings.Contains(out, `"status":"ready"`) {
+		!strings.Contains(out, `"status":"ready"`) || strings.Count(out, `"main":true`) != 1 || strings.Contains(out, `"main":false`) {
 		t.Fatal(out, isErr)
 	}
 }

@@ -163,7 +163,7 @@ function banner() {
   const lines = [];
   if (a && a.api_key_env) lines.push(t('apiKeyWarn', { v: a.api_key_env }));
   if (a && a.problem) lines.push(t('agentProblem') + ' ' + a.problem);
-  $('banner').replaceChildren(...lines.map((l) => user('p', l)));
+  $('banner').replaceChildren(...lines.map((l) => user('p', l)), updateBanner());
 }
 
 async function loadProjects() {
@@ -298,15 +298,16 @@ function sourceList(projectID, sources) {
 async function openRef(projectID, src, opener) {
   await run(null, async () => {
     const [type, id] = src.ref.split(':');
-    let text;
+    let text, main;
     if (type === 'c') {
       const got = await api('GET', `/api/projects/${projectID}/chunks/${id}?around=0`);
       text = got.chunks.map((c) => c.body).join('\n');
+      main = got.chunks[0]?.main;
     } else {
       const r = await api('GET', `/api/projects/${projectID}/records/${id}`);
       text = [r.title, r.body].filter(Boolean).join('\n');
     }
-    showSource({ ref: src.ref, project_id: projectID, title: src.doc_title, locator: src.locator, text }, opener);
+    showSource({ ref: src.ref, project_id: projectID, title: src.doc_title, locator: src.locator, text, main }, opener);
   });
 }
 
@@ -351,6 +352,7 @@ function showSource(c, opener) {
   box.replaceChildren(
     h('div', { class: 'head' }, h('h2', null, c.n ? t('sourceN', { n: c.n }) : t('source')), close),
     user('h3', c.title), h('div', { class: 'muted small', dir: 'auto' }, type === 'r' ? t('k_' + c.locator) : type === 'p' ? t('projectSummary') : c.locator),
+    c.main ? h('p', null, h('strong', null, t('mainDocument'))) : '',
     c.warning ? h('p', null, h('span', { class: 'flag' }, t('check')), ' ', t('checkHint')) : '',
     snapshot,
     more || '', around);
@@ -608,18 +610,31 @@ async function viewDocuments(view, p) {
         h('progress', { max: String(s.total || 1), value: String(s.done), 'aria-label': t('scanning', { done: s.done, total: s.total }) })) : '',
       !s.running && s.last_scan ? h('div', { class: 'muted small' }, t('lastScan', { t: localTime(s.last_scan) })) : '',
       s.error ? h('p', { class: 'late' }, t('scanError', { e: s.error })) : '');
-    const rows = data.documents.map((d) => [
+    const rows = data.documents.slice().sort((a, b) => Number(!!b.main) - Number(!!a.main)).map((d) => [
       h('td', null, user('div', d.title), h('div', { class: 'muted small' }, h('bdi', { dir: 'ltr' }, (d.source === 'notes' ? 'vault/Notes/' : '') + d.rel_path))),
       h('td', { class: 'nowrap' }, d.ext.replace('.', '').toUpperCase()),
       h('td', { class: 'num' }, String(d.pages || ''), d.ocr_pages ? h('div', { class: 'muted small' }, t('ocrPages', { n: d.ocr_pages })) : ''),
       h('td', null, badge(d.status, statusName(d.status)), d.error ? user('div', d.error, { class: 'small' }) : '',
         d.warning ? h('div', { class: 'small doc-warning' }, h('strong', null, t('documentWarning')), ' ', user('bdi', d.warning)) : ''),
+      h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: d.main, onchange: (e) => {
+        const input = e.target;
+        const main = input.checked;
+        return run(input, async () => {
+          try {
+            await api('POST', `${base}/documents/${d.id}/main`, { main });
+            await refresh();
+          } catch (err) {
+            input.checked = !main;
+            throw err;
+          }
+        });
+      } }), t('mainDocument')),
       btn(d.status === 'excluded' ? t('include') : t('exclude'), async () => {
         await api('POST', `${base}/documents/${d.id}/exclude`, { excluded: d.status !== 'excluded' });
         await refresh();
       }),
     ]);
-    list.replaceChildren(rows.length ? table([t('file'), t('kind'), t('pages'), t('status'), ''], rows) : empty('noDocuments'));
+    list.replaceChildren(rows.length ? table([t('file'), t('kind'), t('pages'), t('status'), '', ''], rows) : empty('noDocuments'));
     const moving = s.running || data.documents.some((d) => d.status === 'pending' || d.status === 'processing');
     timer = setTimeout(() => refresh().catch((e) => toast(e.message, true)), moving ? 1200 : 8000);
   }
@@ -664,7 +679,7 @@ async function viewDocuments(view, p) {
       if (!q.value.trim()) return hits.replaceChildren();
       const got = await api('GET', `${base}/search?q=${encodeURIComponent(q.value)}&limit=8`);
       hits.replaceChildren(...(got.hits.length ? got.hits.map((x) => h('div', null,
-        h('button', { type: 'button', class: 'link', dir: 'auto', onclick: (ev) => showSource({ ref: `c:${x.id}`, project_id: p.id, title: x.doc_title, locator: x.locator, text: x.excerpt }, ev.currentTarget) }, `${x.doc_title} · ${x.locator}`),
+        h('button', { type: 'button', class: 'link', dir: 'auto', onclick: (ev) => showSource({ ref: `c:${x.id}`, project_id: p.id, title: x.doc_title, locator: x.locator, text: x.excerpt, main: x.main }, ev.currentTarget) }, `${x.doc_title} · ${x.locator}`),
         user('div', x.excerpt, { class: 'excerpt' }))) : [empty('noHits')]));
     });
   } }, q, h('button', { type: 'submit' }, t('search')));
@@ -676,7 +691,7 @@ async function viewDocuments(view, p) {
         btn(t('rereadAll'), async () => { await api('POST', `${base}/scan`, { force: true }); await refresh(); }))),
     h('p', { class: 'muted small' }, t('folder') + ': ', h('bdi', { dir: 'ltr' }, p.docs_dir)),
     external ? panel(null, h('p', null, t('externalDocs'))) : drop,
-    uploadBar, panel(null, status, list), panel(t('searchDocs'), search, hits));
+    uploadBar, panel(null, h('p', { class: 'muted small' }, t('mainDocumentHint')), status, list), panel(t('searchDocs'), search, hits));
   const waiting = state.pendingFiles; // chosen in the new-project form
   state.pendingFiles = null;
   if (waiting && waiting.id === p.id && !external) upload(waiting.files);
@@ -828,6 +843,66 @@ async function viewReport(view, p) {
 
 // ---------- settings ----------
 
+async function loadUpdate() {
+  if (state.restarting) return;
+  const value = await api('GET', '/api/update');
+  if (!state.restarting) {
+    state.update = value;
+    banner();
+  }
+}
+
+function updateBanner() {
+  const offer = state.update?.available;
+  if (state.restarting) return h('div', { class: 'update-notice' }, t('updateRestarting'));
+  if (!offer) return h('div', { hidden: true });
+  return h('div', { class: 'update-notice' },
+    h('strong', null, t('updateAvailable', { v: offer.version })),
+    user('div', offer.notes, { class: 'update-notes' }),
+    h('div', { class: 'row' }, btn(t('updateInstall'), async () => {
+      try {
+        await api('POST', '/api/update/apply', { version: offer.version });
+        state.restarting = true;
+        banner();
+      } catch (err) {
+        if (err.code === 'update_busy') err.message = t('updateBusy');
+        throw err;
+      }
+    }), btn(t('updateLater'), async () => {
+      await api('POST', '/api/update/dismiss', { version: offer.version });
+      await loadUpdate();
+    })));
+}
+
+function updateSettings() {
+  const u = state.update;
+  const result = h('div', { role: 'status' });
+  const toggle = h('input', { type: 'checkbox', checked: u?.automatic, disabled: !u?.enabled, onchange: (e) => {
+    const input = e.target;
+    const enabled = input.checked;
+    run(input, async () => {
+      try {
+        state.settings = await api('PUT', '/api/settings', { update_check: enabled ? 'on' : 'off' });
+        await loadUpdate();
+      } catch (err) {
+        input.checked = !enabled;
+        throw err;
+      }
+    });
+  } });
+  return panel(t('updates'), h('div', null, t('updateCurrent', { v: u?.version || state.health?.version || '' })),
+    h('label', { class: 'row' }, toggle, t('updateAutomatic')),
+    u?.enabled ? btn(t('updateCheck'), async () => {
+      try {
+        state.update = await api('POST', '/api/update/check');
+        banner();
+        result.textContent = t(state.update.available ? 'updateFound' : state.update.dismissed ? 'updateDismissed' : 'updateNone');
+      } catch (err) {
+        result.textContent = t('updateCheckFailed', { e: err.message });
+      }
+    }) : h('div', { class: 'muted' }, t('updateDisabled')), result);
+}
+
 function checksPanel() {
   const x = state.health;
   if (!x) return panel(t('checks'), empty('loading'));
@@ -945,7 +1020,7 @@ async function viewSettings(view, p) {
   }
   view.show(
     h('div', { class: 'head' }, p ? h('h1', null, t('settings'), ': ', h('bdi', null, p.name)) : h('h1', null, t('settings'))),
-    h('div', { class: 'grid' }, p ? projectSettings(p) : null, own, appSettings(), checksPanel(), usage, archived));
+    h('div', { class: 'grid' }, p ? projectSettings(p) : null, own, appSettings(), updateSettings(), checksPanel(), usage, archived));
 }
 
 // ---------- new project and first run ----------
@@ -1013,6 +1088,8 @@ async function start() {
     const { id } = route();
     if (id && document.visibilityState === 'visible') api('POST', `/api/projects/${id}/scan`, { force: false }).catch(() => {});
   }, 60000);
+  await loadUpdate().catch(() => {});
+  setInterval(() => loadUpdate().catch(() => {}), 30000);
   await render();
 }
 

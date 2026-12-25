@@ -25,6 +25,7 @@ type note struct {
 	id, path, title, body string
 	links                 map[string]bool
 	status, due           string
+	main                  bool
 }
 
 func (n *note) render(paths map[string]string, notes map[string]*note) []byte {
@@ -34,7 +35,13 @@ func (n *note) render(paths map[string]string, notes map[string]*note) []byte {
 			targets = append(targets, id)
 		}
 	}
-	sort.Slice(targets, func(i, j int) bool { return paths[targets[i]] < paths[targets[j]] })
+	sort.Slice(targets, func(i, j int) bool {
+		a, b := targets[i], targets[j]
+		if n.id == "home" && strings.HasPrefix(paths[a], "Documents/") && strings.HasPrefix(paths[b], "Documents/") && notes[a].main != notes[b].main {
+			return notes[a].main
+		}
+		return paths[a] < paths[b]
+	})
 	var b strings.Builder
 	fmt.Fprintf(&b, "---\npm_managed: true\npm_id: %s\n---\n# %s\n", n.id, line(n.title))
 	if n.body != "" {
@@ -61,6 +68,9 @@ func (n *note) render(paths map[string]string, notes map[string]*note) []byte {
 			title = filepath.Base(target)
 		}
 		fmt.Fprintf(&b, "- [[%s|%s]]", target, title)
+		if n.id == "home" && note.main {
+			b.WriteString(" · Main document")
+		}
 		if n.id == "home" && note.status != "" {
 			fmt.Fprintf(&b, " · %s", line(note.status))
 			if note.due != "" {
@@ -236,6 +246,11 @@ func (v *Vault) build(ctx context.Context, p core.Project) ([]*note, error) {
 		_ = json.Unmarshal(doc.Meta, &meta)
 		var b strings.Builder
 		fmt.Fprintf(&b, "- File: %s\n- Source: %s\n- Status: %s\n- Size: %d bytes", line(doc.RelPath), line(doc.Source), line(doc.Status), doc.Size)
+		weight := "Supporting"
+		if doc.Main {
+			weight = "Main"
+		}
+		fmt.Fprintf(&b, "\n- Weight: %s", weight)
 		if doc.Pages > 0 {
 			fmt.Fprintf(&b, "\n- Pages: %d", doc.Pages)
 		}
@@ -266,6 +281,7 @@ func (v *Vault) build(ctx context.Context, p core.Project) ([]*note, error) {
 			}
 		}
 		n := add(id, notePath("Documents", doc.Title, " ("+id+")"), doc.Title, b.String())
+		n.main = doc.Main
 		for _, key := range []string{"from", "to"} {
 			addresses, err := mail.ParseAddressList(meta[key])
 			if err != nil {

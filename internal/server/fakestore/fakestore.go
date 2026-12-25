@@ -158,6 +158,18 @@ func (s *Store) Document(_ context.Context, pid, id int64) (core.Document, error
 	return core.Document{}, core.ErrNotFound
 }
 
+func (s *Store) SetDocumentMain(_ context.Context, pid, id int64, main bool) (core.Document, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, d := range s.Docs {
+		if d.ProjectID == pid && d.ID == id {
+			s.Docs[i].Main = main
+			return s.Docs[i], nil
+		}
+	}
+	return core.Document{}, core.ErrNotFound
+}
+
 func (s *Store) ExcludeDocument(_ context.Context, pid, id int64, ex bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -19,6 +19,8 @@ import (
 	"modernc.org/sqlite"
 )
 
+const SchemaVersion = 2
+
 type DB struct{ db *sql.DB }
 
 var _ core.Store = (*DB)(nil)
@@ -41,19 +43,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	if err := f.Close(); err != nil {
 		return nil, err
 	}
-	p := filepath.ToSlash(path)
-	if !strings.HasPrefix(p, "/") {
-		p = "/" + p
-	}
-	u := url.URL{Scheme: "file", Path: p}
-	q := u.Query()
-	q.Set("_busy_timeout", "5000")
-	q.Set("_txlock", "immediate")
-	for _, pragma := range []string{"journal_mode(WAL)", "foreign_keys(1)", "synchronous(NORMAL)", "cache_size(-8000)"} {
-		q.Add("_pragma", pragma)
-	}
-	u.RawQuery = q.Encode()
-	conn, err := sql.Open("sqlite", u.String())
+	conn, err := sql.Open("sqlite", databaseURL(path, "rw", true))
 	if err != nil {
 		return nil, err
 	}
@@ -74,8 +64,12 @@ func Open(ctx context.Context, path string) (*DB, error) {
 					return err
 				}
 			case 1:
+				if _, err := tx.ExecContext(ctx, "ALTER TABLE documents ADD COLUMN main INTEGER NOT NULL DEFAULT 0; PRAGMA user_version = 2"); err != nil {
+					return err
+				}
+			case SchemaVersion:
 			default:
-				return fmt.Errorf("unsupported database schema version %d", version)
+				return fmt.Errorf("database schema %d is newer than this pm supports (%d); update pm or use pm rollback --database to restore a compatible backup", version, SchemaVersion)
 			}
 			_, err := tx.ExecContext(ctx, "DELETE FROM retrievals WHERE created_at < ?", stamp(time.Now().AddDate(0, 0, -30)))
 			return err
@@ -96,6 +90,25 @@ func Open(ctx context.Context, path string) (*DB, error) {
 		return nil, err
 	}
 	return db, nil
+}
+
+func databaseURL(path, mode string, normal bool) string {
+	p := filepath.ToSlash(path)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	u := url.URL{Scheme: "file", Path: p}
+	q := u.Query()
+	q.Set("_busy_timeout", "5000")
+	q.Set("mode", mode)
+	if normal {
+		q.Set("_txlock", "immediate")
+		for _, pragma := range []string{"journal_mode(WAL)", "foreign_keys(1)", "synchronous(NORMAL)", "cache_size(-8000)"} {
+			q.Add("_pragma", pragma)
+		}
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 func busy(err error) bool {

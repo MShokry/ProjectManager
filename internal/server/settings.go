@@ -13,6 +13,7 @@ import (
 )
 
 type settings struct {
+	UpdateCheck string  `json:"update_check"`
 	Model       string  `json:"model"`
 	Effort      string  `json:"effort"`
 	Budget      float64 `json:"max_budget_usd"`
@@ -25,7 +26,7 @@ type settings struct {
 func (s *Server) settings(ctx context.Context) (settings, error) {
 	defaults := []struct{ key, def string }{
 		{"model", agent.DefaultModel}, {"effort", agent.DefaultEffort}, {"max_budget_usd", agent.DefaultBudget},
-		{"language", "en"}, {"focused_project", "0"},
+		{"update_check", "on"}, {"language", "en"}, {"focused_project", "0"},
 	}
 	v := map[string]string{}
 	for _, d := range defaults {
@@ -38,7 +39,7 @@ func (s *Server) settings(ctx context.Context) (settings, error) {
 		}
 		v[d.key] = got
 	}
-	out := settings{Model: v["model"], Effort: v["effort"], Lang: v["language"],
+	out := settings{UpdateCheck: v["update_check"], Model: v["model"], Effort: v["effort"], Lang: v["language"],
 		RootExample: filepath.Join(s.ProjectsDir, "example-project"),
 		DocsExample: filepath.Join(s.UserHome, "Documents", "Project files")}
 	out.Budget, _ = strconv.ParseFloat(v["max_budget_usd"], 64) // only valid numbers are stored
@@ -59,16 +60,23 @@ var modelPattern = regexp.MustCompile(`^[a-z][a-z0-9.\[\]-]{0,63}$`)
 
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		Model   *string  `json:"model"`
-		Effort  *string  `json:"effort"`
-		Budget  *float64 `json:"max_budget_usd"`
-		Lang    *string  `json:"language"`
-		Focused *int64   `json:"focused_project"`
+		UpdateCheck *string  `json:"update_check"`
+		Model       *string  `json:"model"`
+		Effort      *string  `json:"effort"`
+		Budget      *float64 `json:"max_budget_usd"`
+		Lang        *string  `json:"language"`
+		Focused     *int64   `json:"focused_project"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
 	}
 	set := map[string]string{}
+	if in.UpdateCheck != nil {
+		if *in.UpdateCheck != "on" && *in.UpdateCheck != "off" {
+			return invalid("update_check must be on or off")
+		}
+		set["update_check"] = *in.UpdateCheck
+	}
 	if in.Model != nil {
 		if !modelPattern.MatchString(*in.Model) {
 			return invalid("unknown model name")

@@ -1,4 +1,4 @@
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 
 CREATE TABLE projects(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -23,6 +23,7 @@ CREATE TABLE documents(
   warning TEXT NOT NULL DEFAULT '',
   pages INTEGER NOT NULL DEFAULT 0, ocr_pages INTEGER NOT NULL DEFAULT 0,
   meta TEXT NOT NULL DEFAULT '{}',        -- e.g. {"from":"","to":"","date":"","subject":""}
+  main INTEGER NOT NULL DEFAULT 0,
   indexed_at TEXT NOT NULL DEFAULT '',
   UNIQUE(project_id, source, rel_path));
 

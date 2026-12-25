@@ -129,3 +129,5 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .proposal dd { white-space: pre-wrap; }
 
 .doc-warning { white-space: normal; overflow-wrap: anywhere; }
+.update-notice { padding: .6rem 1rem; background: var(--soft); border-bottom: 1px solid var(--line); }
+.update-notes { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto; margin-block: .25rem; }

@@ -28,11 +28,12 @@ import (
 	"projectmanager/internal/rc"
 	"projectmanager/internal/server"
 	"projectmanager/internal/store"
+	"projectmanager/internal/update"
 	"projectmanager/internal/vault"
 )
 
 // version is set at build time.
-var version = "0.1.0"
+var version = "dev"
 
 const usage = `pm - project management dashboard with answers from your own documents
 
@@ -40,6 +41,7 @@ const usage = `pm - project management dashboard with answers from your own docu
   pm doctor                           check this computer
   pm scan [--force] <slug>            read the documents of one project
   pm backup <file>                    write a copy of the database
+  pm rollback [--database]            restore the previous installed program
   pm version
 
 Used by Claude Code, not typed by hand:
@@ -69,10 +71,13 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	case "version":
 		fmt.Fprintln(out, version)
 		return nil
+	case "schema-version":
+		fmt.Fprintln(out, store.SchemaVersion)
+		return nil
 	case "help":
 		fmt.Fprint(out, usage)
 		return nil
-	case "serve", "doctor", "scan", "backup", "mcp", "hook":
+	case "serve", "doctor", "scan", "backup", "mcp", "hook", "rollback":
 	default:
 		return fmt.Errorf("unknown command %q\n\n%s", cmd, usage)
 	}
@@ -85,6 +90,8 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 		return err
 	}
 	switch cmd {
+	case "rollback":
+		return runRollback(ctx, home, args, out)
 	case "doctor":
 		return runDoctor(ctx, home, out)
 	case "scan":
@@ -137,10 +144,7 @@ func executable() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("find this program: %w", err)
 	}
-	if r, err := filepath.EvalSymlinks(p); err == nil {
-		p = r
-	}
-	return p, nil
+	return filepath.EvalSymlinks(p)
 }
 
 func openBrowser(url string) {
@@ -240,10 +244,12 @@ func serve(ctx context.Context, home string, args []string, out io.Writer) error
 	syncer := server.NewSyncer(vault.New(db), 0)
 	ingestor := ingest.New(db, eng, syncer.Request)
 	manager := agent.NewManager(agent.Config{Store: db, Home: home, PMPath: pmPath, OnDone: syncer.Request})
+	restart := make(chan struct{}, 1)
 	app := server.New(server.Options{Store: db, Ingestor: ingestor, Vault: syncer, Agent: manager, OCR: info,
 		Home: home, ProjectsDir: filepath.Join(userHome, "ProjectManager"), UserHome: userHome,
-		PMPath: pmPath, Version: version, Token: token, Launch: rc.Launch})
+		PMPath: pmPath, Version: version, Token: token, Launch: rc.Launch, Updater: update.ServingClient(), Restart: func() { restart <- struct{}{} }})
 	app.SetPort(got)
+	app.LoadUpdate(ctx)
 	web := app.HTTPServer()
 	served := make(chan error, 1)
 	go func() { served <- web.Serve(listener) }()
@@ -258,6 +264,8 @@ func serve(ctx context.Context, home string, args []string, out io.Writer) error
 
 	work, stopWork := context.WithCancel(context.Background())
 	defer stopWork()
+	checked := make(chan struct{})
+	go func() { defer close(checked); app.CheckUpdates(work) }()
 	ingested := make(chan struct{})
 	go func() {
 		defer close(ingested)
@@ -271,8 +279,11 @@ func serve(ctx context.Context, home string, args []string, out io.Writer) error
 		openBrowser(me.URL())
 	}
 
+	restarting := false
 	select {
 	case <-ctx.Done():
+	case <-restart:
+		restarting = true
 	case err = <-served:
 		if errors.Is(err, http.ErrServerClosed) {
 			err = nil
@@ -293,7 +304,7 @@ func serve(ctx context.Context, home string, args []string, out io.Writer) error
 	go func() { defer close(synced); syncer.Close() }()
 	managed := make(chan struct{})
 	go func() { defer close(managed); manager.Close() }()
-	for _, done := range []<-chan struct{}{shut, ingested, synced, managed} {
+	for _, done := range []<-chan struct{}{shut, ingested, synced, managed, checked} {
 		select {
 		case <-done:
 		case <-shutdown.Done():
@@ -306,6 +317,27 @@ func serve(ctx context.Context, home string, args []string, out io.Writer) error
 		closeDB, releaseLock = false, false
 		return errors.Join(err, shutdown.Err())
 	}
+	select {
+	case <-restart:
+		restarting = true
+	default:
+	}
+	if restarting {
+		if err := db.Close(); err != nil {
+			return err
+		}
+		closeDB = false
+		server.ReleaseInstance(lock)
+		releaseLock = false
+		restartArgs := []string{"serve", "--port", strconv.Itoa(got)}
+		if *noOpen {
+			restartArgs = append(restartArgs, "--no-open")
+		}
+		if err := update.Restart(pmPath, restartArgs); err != nil {
+			return fmt.Errorf("restart pm: %w", err)
+		}
+	}
+
 	return err
 }
 

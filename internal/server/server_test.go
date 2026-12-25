@@ -38,6 +38,7 @@ func TestMain(m *testing.M) {
 type ingestor struct {
 	mu   sync.Mutex
 	asks []string
+	busy bool
 }
 
 func (i *ingestor) Run(context.Context) error { return nil }
@@ -47,6 +48,11 @@ func (i *ingestor) Request(id int64, force bool) {
 	i.asks = append(i.asks, fmt.Sprintf("%d %v", id, force))
 }
 func (i *ingestor) Status(int64) core.IngestStatus { return core.IngestStatus{Total: 2, Done: 2} }
+func (i *ingestor) Busy() bool {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.busy
+}
 func (i *ingestor) count() int {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -329,12 +335,12 @@ func TestProjectsAndSettings(t *testing.T) {
 
 	var st settings
 	e.want(200, "GET", "/api/settings", "", &st)
-	if st != (settings{"sonnet", "low", 0.5, "en", 0, filepath.Join(e.dir, "example-project"), filepath.Join(e.srv.UserHome, "Documents", "Project files")}) {
+	if st != (settings{"on", "sonnet", "low", 0.5, "en", 0, filepath.Join(e.dir, "example-project"), filepath.Join(e.srv.UserHome, "Documents", "Project files")}) {
 		t.Errorf("defaults: %+v", st)
 	}
 	n := e.ing.count()
 	e.want(200, "PUT", "/api/settings", fmt.Sprintf(`{"language":"ar","focused_project":%d,"model":"haiku","effort":"medium","max_budget_usd":1.25}`, p.ID), &st)
-	if st != (settings{"haiku", "medium", 1.25, "ar", p.ID, filepath.Join(e.dir, "example-project"), filepath.Join(e.srv.UserHome, "Documents", "Project files")}) || e.ing.count() != n+1 {
+	if st != (settings{"on", "haiku", "medium", 1.25, "ar", p.ID, filepath.Join(e.dir, "example-project"), filepath.Join(e.srv.UserHome, "Documents", "Project files")}) || e.ing.count() != n+1 {
 		t.Errorf("saved: %+v", st)
 	}
 	for _, body := range []string{`{"language":"fr"}`, `{"effort":"max"}`, `{"max_budget_usd":0}`, `{"max_budget_usd":100}`, `{"model":"a b"}`, `{"claude_path":"/x"}`} {
@@ -452,6 +458,18 @@ func TestDocuments(t *testing.T) {
 		t.Error(string(b))
 	}
 	var d core.Document
+	e.want(400, "POST", P+"/documents/7/main", `{}`, nil)
+	e.want(404, "POST", P+"/documents/8/main", `{"main":true}`, nil)
+	e.want(404, "POST", fmt.Sprintf("/api/projects/%d/documents/7/main", q.ID), `{"main":true}`, nil)
+	e.want(200, "POST", P+"/documents/7/main", `{"main":true}`, &d)
+	if !d.Main {
+		t.Fatal(d)
+	}
+	e.want(200, "POST", P+"/documents/7/main", `{"main":false}`, &d)
+	if d.Main {
+		t.Fatal(d)
+	}
+
 	e.want(200, "POST", P+"/documents/7/exclude", `{"excluded":true}`, &d)
 	if d.Status != "excluded" || d.Warning != "" {
 		t.Error(d)
@@ -671,6 +689,9 @@ func TestChat(t *testing.T) {
 		TurnID string `json:"turn_id"`
 	}
 	e.want(202, "POST", C, `{"question":"hang"}`, &started)
+	if code, b, _ := e.do("POST", "/api/update/apply", `{"version":"0.2.0"}`); code != 409 || !strings.Contains(string(b), "running question") {
+		t.Fatal(code, string(b))
+	}
 	e.want(409, "POST", C, `{"question":"again"}`, nil)
 	e.want(409, "POST", C+"/reset", "", nil)
 	e.want(409, "DELETE", fmt.Sprintf("/api/projects/%d", p.ID), `{"confirm":"alpha"}`, nil)

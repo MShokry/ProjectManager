@@ -98,10 +98,16 @@ func TestScanLifecycleAndReadOnlySources(t *testing.T) {
 	}
 	before := hash(good, bad, ignored, lockfile, note, outside)
 	scan(false, 3, 1)
-	query("مشروع", 1)
-	query("احمد", 1)
+	for _, hit := range []core.Hit{query("مشروع", 1)[0], query("احمد", 1)[0]} {
+		if doc, err := db.SetDocumentMain(ctx, p.ID, hit.DocumentID, true); err != nil || !doc.Main {
+			t.Fatal(doc, err)
+		}
+	}
 	query("hiddenword lockword symlinkword", 0)
 	scan(false, 0, 1)
+	if !query("احمد", 1)[0].Main || !query("مشروع", 1)[0].Main {
+		t.Fatal("rescan cleared the document weight")
+	}
 	changedMtime := time.Now().Add(-time.Hour)
 	if err := os.Chtimes(good, changedMtime, changedMtime); err != nil {
 		t.Fatal(err)
@@ -111,10 +117,16 @@ func TestScanLifecycleAndReadOnlySources(t *testing.T) {
 		t.Fatal("input files changed")
 	}
 	scan(true, 3, 1)
+	if !query("احمد", 1)[0].Main {
+		t.Fatal("forced reread cleared note weight")
+	}
 	write(p.DocsDir, "original.txt", "changed engineering schedule")
 	scan(false, 1, 1)
 	query("مشروع", 0)
 	changed := query("changed", 1)[0]
+	if !changed.Main {
+		t.Fatal("file changes cleared the document weight")
+	}
 	renamed := filepath.Join(p.DocsDir, "renamed.txt")
 	if err := os.Rename(good, renamed); err != nil {
 		t.Fatal(err)

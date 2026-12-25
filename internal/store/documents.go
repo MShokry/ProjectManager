@@ -9,12 +9,12 @@ import (
 	"projectmanager/internal/textnorm"
 )
 
-const documentCols = "id,project_id,source,rel_path,title,ext,size,status,error,warning,pages,ocr_pages,meta,indexed_at"
+const documentCols = "id,project_id,source,rel_path,title,ext,size,status,error,warning,pages,ocr_pages,meta,indexed_at,main"
 
 func scanDocument(row scanner) (doc core.Document, err error) {
 	var meta string
 	err = missing(row.Scan(&doc.ID, &doc.ProjectID, &doc.Source, &doc.RelPath, &doc.Title, &doc.Ext,
-		&doc.Size, &doc.Status, &doc.Error, &doc.Warning, &doc.Pages, &doc.OCRPages, &meta, &doc.IndexedAt))
+		&doc.Size, &doc.Status, &doc.Error, &doc.Warning, &doc.Pages, &doc.OCRPages, &meta, &doc.IndexedAt, &doc.Main))
 	doc.Meta = json.RawMessage(meta)
 	return
 }
@@ -23,12 +23,16 @@ func (d *DB) Documents(ctx context.Context, projectID int64) ([]core.Document, e
 	if _, err := d.Project(ctx, projectID); err != nil {
 		return nil, err
 	}
-	rows, err := d.db.QueryContext(ctx, "SELECT "+documentCols+" FROM documents WHERE project_id=? ORDER BY source,rel_path", projectID)
+	rows, err := d.db.QueryContext(ctx, "SELECT "+documentCols+" FROM documents WHERE project_id=? ORDER BY main DESC,source,rel_path", projectID)
 	return collect(rows, err, scanDocument)
 }
 
 func (d *DB) Document(ctx context.Context, projectID, id int64) (core.Document, error) {
 	return scanDocument(d.db.QueryRowContext(ctx, "SELECT "+documentCols+" FROM documents WHERE project_id=? AND id=?", projectID, id))
+}
+
+func (d *DB) SetDocumentMain(ctx context.Context, projectID, id int64, main bool) (core.Document, error) {
+	return scanDocument(d.db.QueryRowContext(ctx, "UPDATE documents SET main=? WHERE project_id=? AND id=? RETURNING "+documentCols, main, projectID, id))
 }
 
 func dropChunks(ctx context.Context, tx *sql.Tx, docID int64) error {
@@ -158,10 +162,10 @@ func (d *DB) MarkMissing(ctx context.Context, old FileState) error {
 	})
 }
 
-const chunkCols = "c.id,c.project_id,c.document_id,d.title,c.ord,c.locator,c.heading,c.body"
+const chunkCols = "c.id,c.project_id,c.document_id,d.title,c.ord,c.locator,c.heading,c.body,d.main"
 
 func scanChunk(row scanner) (c core.Chunk, err error) {
-	err = missing(row.Scan(&c.ID, &c.ProjectID, &c.DocumentID, &c.DocTitle, &c.Ord, &c.Locator, &c.Heading, &c.Body))
+	err = missing(row.Scan(&c.ID, &c.ProjectID, &c.DocumentID, &c.DocTitle, &c.Ord, &c.Locator, &c.Heading, &c.Body, &c.Main))
 	return
 }
 

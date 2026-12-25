@@ -244,3 +244,58 @@ test('document extraction warnings have a readable label in both languages', asy
     assert.equal(output.textContent, label + ' ' + warning);
   }
 });
+
+test('main documents appear first, can be toggled, and are marked in sources', async () => {
+  const { document, find, run, useAPI } = dashboard();
+  const docs = [
+    { id: 1, title: 'Alpha support', rel_path: 'alpha.md', ext: '.md', status: 'ready', main: false },
+    { id: 2, title: 'Zulu main', rel_path: 'zulu.md', ext: '.md', status: 'ready', main: true },
+  ];
+  useAPI(async (method, path, body) => {
+    if (method === 'POST') {
+      assert.equal(path, '/api/projects/1/documents/1/main');
+      docs[0].main = body.main;
+    }
+    return { documents: docs, ingest: {} };
+  });
+  await run('viewDocuments(view, project)');
+  let rows = find('tr');
+  assert.match(rows[1].textContent, /Zulu main.*Main document/);
+  const checkbox = all(rows[2], (e) => e.tagName === 'INPUT')[0];
+  checkbox.checked = true;
+  await checkbox.listeners.change({ target: checkbox });
+  assert.equal(docs[0].main, true);
+  rows = find('tr');
+  assert.ok(all(rows[1], (e) => e.tagName === 'INPUT')[0].checked);
+  run('state.settings.language = "ar"; showSource({ ref: "c:7", title: "Plan", main: true, text: "Evidence" })');
+  assert.match(document.getElementById('source').textContent, /مستند أساسي/);
+});
+
+test('update notes are plain text and only the update button applies', async () => {
+  const { document, run, useAPI } = dashboard();
+  const posts = [];
+  const notes = '<img src=x onerror=alert(1)>\nRelease details';
+  const status = { version: '0.1.0', enabled: true, automatic: true, available: { version: '0.2.0', notes } };
+  useAPI(async (method, path, body) => {
+    if (method === 'POST') posts.push([path, body.version]);
+    if (path === '/api/update/dismiss') status.available = null;
+    return status;
+  });
+  await run('loadUpdate()');
+  const banner = document.getElementById('banner');
+  assert.ok(banner.textContent.includes(notes));
+  assert.equal(all(banner, (e) => e.tagName === 'IMG').length, 0);
+  assert.equal(posts.length, 0);
+  const button = (label) => all(banner, (e) => e.tagName === 'BUTTON' && e.textContent === label)[0];
+  const later = button('Later');
+  await later.listeners.click({ currentTarget: later });
+  assert.equal(button('Update'), undefined);
+  status.available = { version: '0.3.0', notes: '' };
+  await run('loadUpdate()');
+  const install = button('Update');
+  await install.listeners.click({ currentTarget: install });
+  assert.deepEqual(posts, [['/api/update/dismiss', '0.2.0'], ['/api/update/apply', '0.3.0']]);
+  assert.match(banner.textContent, /new dashboard tab/);
+  const settings = run('state.settings.language = "ar"; state.update = {enabled:false, version:"dev"}; updateSettings()');
+  assert.match(settings.textContent, /التحديثات غير مهيأة/);
+});

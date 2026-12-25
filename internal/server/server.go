@@ -24,6 +24,7 @@ import (
 	"projectmanager/internal/core"
 	"projectmanager/internal/desktop"
 	"projectmanager/internal/rc"
+	"projectmanager/internal/update"
 	"projectmanager/internal/web"
 )
 
@@ -41,6 +42,8 @@ type Options struct {
 	UserHome    string // never usable as a project folder
 	PMPath      string
 	Version     string
+	Updater     *update.Client
+	Restart     func()
 	Token       string
 	Launch      func(rc.Plan) error                                     // defaults to rc.Launch
 	Today       func() string                                           // local date
@@ -52,6 +55,12 @@ type Options struct {
 type Server struct {
 	Options
 	ping time.Duration
+
+	updateOperation sync.Mutex
+	updateState     sync.Mutex
+	offer           *update.Offer
+	applying        sync.RWMutex
+	restarting      bool // guarded by applying
 
 	picking sync.Mutex // held while a folder dialog is open
 
@@ -205,6 +214,10 @@ func (s *Server) Handler() http.Handler {
 	const p = "/api/projects/{id}"
 	handle("GET /api/health", s.getHealth)
 	handle("GET /api/settings", s.getSettings)
+	handle("GET /api/update", s.getUpdate)
+	handle("POST /api/update/check", s.checkUpdate)
+	handle("POST /api/update/apply", s.applyUpdate)
+	handle("POST /api/update/dismiss", s.dismissUpdate)
 	handle("PUT /api/settings", s.putSettings)
 	handle("POST /api/pick-folder", s.pickFolder)
 	handle("GET /api/projects", s.listProjects)
@@ -217,6 +230,7 @@ func (s *Server) Handler() http.Handler {
 	handle("GET "+p+"/documents", s.project(s.listDocuments))
 	handle("POST "+p+"/documents", s.project(s.upload))
 	handle("POST "+p+"/documents/{doc}/exclude", s.project(s.exclude))
+	handle("POST "+p+"/documents/{doc}/main", s.project(s.setDocumentMain))
 	handle("POST "+p+"/scan", s.project(s.scan))
 	handle("GET "+p+"/search", s.project(s.search))
 	handle("GET "+p+"/chunks/{chunk}", s.project(s.chunks))
@@ -301,6 +315,17 @@ func (s *Server) secure(next http.Handler) http.Handler {
 		upload := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/projects/") && strings.HasSuffix(r.URL.Path, "/documents")
 		if !safe && !upload {
 			r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		}
+		if api && !safe && r.URL.Path != "/api/update/apply" {
+			if !s.applying.TryRLock() {
+				writeError(w, conflict("an update is being installed"))
+				return
+			}
+			defer s.applying.RUnlock()
+			if s.restarting {
+				writeError(w, conflict("pm is restarting"))
+				return
+			}
 		}
 		next.ServeHTTP(w, r)
 	})

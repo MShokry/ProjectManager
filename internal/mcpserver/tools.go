@@ -246,6 +246,7 @@ func (s *server) log(ctx context.Context, rs []core.Retrieval) error {
 }
 
 type excerpt struct {
+	Main  bool   `json:"main,omitempty"`
 	Ref   string `json:"ref"`
 	Doc   string `json:"doc"`
 	Where string `json:"where"`
@@ -258,7 +259,7 @@ func newExcerpt(c core.Chunk, text string) excerpt {
 		where += " · " + c.Heading
 	}
 	// Escaped characters can double a text; this keeps one item within the limit.
-	return excerpt{Ref: fmt.Sprintf("c:%d", c.ID), Doc: clip(c.DocTitle, 200), Where: clip(where, 200), Text: clip(text, 2500)}
+	return excerpt{Main: c.Main, Ref: fmt.Sprintf("c:%d", c.ID), Doc: clip(c.DocTitle, 200), Where: clip(where, 200), Text: clip(text, 2500)}
 }
 
 func (e excerpt) retrieval(pid int64) core.Retrieval {
@@ -349,12 +350,13 @@ func (s *server) documents(ctx context.Context, pid int64, a args) (string, erro
 		Pages   int    `json:"pages"`
 		Status  string `json:"status"`
 		Warning string `json:"warning"`
+		Main    bool   `json:"main,omitempty"`
 	}
 	items := []item{}
 	f := strings.ToLower(a.Filter)
 	for _, d := range docs {
 		if f == "" || strings.Contains(strings.ToLower(d.Title+" "+d.RelPath), f) {
-			items = append(items, item{clip(d.Title, 200), strings.TrimPrefix(d.Ext, "."), d.Pages, d.Status, clip(d.Warning, 750)})
+			items = append(items, item{clip(d.Title, 200), strings.TrimPrefix(d.Ext, "."), d.Pages, d.Status, clip(d.Warning, 750), d.Main})
 		}
 	}
 	_, out := fit("documents", items, map[string]any{"count": len(items)})

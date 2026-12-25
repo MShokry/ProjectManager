@@ -56,6 +56,13 @@ func TestSyncLinksEditsRemovalAndWindowsNames(t *testing.T) {
 	if err := os.WriteFile(foreign, []byte("user [[unrelated]]"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	docs, err := db.Documents(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SetDocumentMain(ctx, p.ID, docs[1].ID, true); err != nil {
+		t.Fatal(err)
+	}
 	v := New(db)
 	res, err := v.Sync(ctx, p.ID)
 	if err != nil || res.Written != 8 {
@@ -65,6 +72,11 @@ func TestSyncLinksEditsRemovalAndWindowsNames(t *testing.T) {
 	if err != nil || !strings.Contains(string(home), "## Tasks\n- [[Tasks/_CON (r1)|CON?.]] · todo · Due "+due) ||
 		!strings.Contains(string(home), "## Documents") || !strings.Contains(string(home), "|بريد]]") {
 		t.Fatalf("Home.md: %v\n%s", err, home)
+	}
+	mainLink := strings.Index(string(home), "|بريد]] · Main document")
+	supportLink := strings.Index(string(home), "|Plan A]]")
+	if mainLink < 0 || supportLink < 0 || mainLink >= supportLink {
+		t.Fatalf("main document should come first:\n%s", home)
 	}
 	link := regexp.MustCompile(`\[\[([^\]]+)\]\]`)
 	err = filepath.WalkDir(vaultDir, func(path string, d os.DirEntry, err error) error {
@@ -77,6 +89,15 @@ func TestSyncLinksEditsRemovalAndWindowsNames(t *testing.T) {
 		}
 		if name, clean := managed(data); name == "" || !clean {
 			t.Errorf("invalid management hash: %s", path)
+		}
+		if filepath.Base(filepath.Dir(path)) == "Documents" {
+			weight := "Supporting"
+			if strings.Contains(string(data), "pm_id: d1") {
+				weight = "Main"
+			}
+			if !strings.Contains(string(data), "- Weight: "+weight) {
+				t.Errorf("wrong weight in %s: %s", path, data)
+			}
 		}
 		if strings.Contains(string(data), "Sensitive body") {
 			t.Errorf("body leaked into %s", path)
@@ -111,10 +132,6 @@ func TestSyncLinksEditsRemovalAndWindowsNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.DeleteRecord(ctx, p.ID, r.ID); err != nil {
-		t.Fatal(err)
-	}
-	docs, err := db.Documents(ctx, p.ID)
-	if err != nil {
 		t.Fatal(err)
 	}
 	if err := db.ExcludeDocument(ctx, p.ID, docs[1].ID, true); err != nil {

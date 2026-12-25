@@ -27,6 +27,7 @@ type Project struct {
 }
 
 type Document struct {
+	Main      bool            `json:"main"`
 	ID        int64           `json:"id"`
 	ProjectID int64           `json:"project_id"`
 	Source    string          `json:"source"`
@@ -44,6 +45,7 @@ type Document struct {
 }
 
 type Chunk struct {
+	Main       bool   `json:"main"`
 	ID         int64  `json:"id"`
 	ProjectID  int64  `json:"project_id"`
 	DocumentID int64  `json:"document_id"`
@@ -68,6 +70,7 @@ type Source struct {
 }
 
 type Citation struct {
+	Main       bool   `json:"main"`
 	N          int    `json:"n"` // number shown in the answer, from 1
 	Ref        string `json:"ref"`
 	ProjectID  int64  `json:"project_id"`
@@ -237,6 +240,7 @@ type Store interface {
 
 	Documents(ctx context.Context, projectID int64) ([]Document, error)
 	Document(ctx context.Context, projectID, id int64) (Document, error)
+	SetDocumentMain(ctx context.Context, projectID, id int64, main bool) (Document, error)
 	// ExcludeDocument(true) drops its chunks and sets "excluded"; false sets "pending".
 	ExcludeDocument(ctx context.Context, projectID, id int64, excluded bool) error
 

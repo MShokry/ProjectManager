@@ -61,6 +61,21 @@ func (i *Ingestor) Status(projectID int64) core.IngestStatus {
 	return i.status[projectID]
 }
 
+// Busy includes queued scans so a scan cannot start during an update.
+func (i *Ingestor) Busy() bool {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if len(i.queue) != 0 {
+		return true
+	}
+	for _, status := range i.status {
+		if status.Running {
+			return true
+		}
+	}
+	return false
+}
+
 func (i *Ingestor) update(projectID int64, s core.IngestStatus) {
 	i.mu.Lock()
 	i.status[projectID] = s
@@ -77,6 +92,9 @@ func (i *Ingestor) pop() (int64, bool, bool) {
 	i.queue = i.queue[1:]
 	force := i.pending[id]
 	delete(i.pending, id)
+	s := i.status[id]
+	s.Running = true
+	i.status[id] = s
 	return id, force, true
 }
 

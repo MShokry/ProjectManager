@@ -127,6 +127,12 @@ func (m *Manager) Run(turnID string) (*Run, bool) {
 	return r, ok
 }
 
+func (m *Manager) AnyBusy() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.busy) != 0
+}
+
 // Busy reports whether the scope has a running turn.
 func (m *Manager) Busy(scope int64) bool {
 	m.mu.Lock()

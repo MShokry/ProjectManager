@@ -567,7 +567,7 @@ func find(ctx context.Context, s core.Store, projectIDs []int64, ref, shown stri
 			}
 			for _, ch := range chunks {
 				if ch.ID == id {
-					c.DocumentID, c.Title, c.Locator = ch.DocumentID, ch.DocTitle, ch.Locator
+					c.DocumentID, c.Title, c.Locator, c.Main = ch.DocumentID, ch.DocTitle, ch.Locator, ch.Main
 					c.Text = shown
 					return &c, nil
 				}

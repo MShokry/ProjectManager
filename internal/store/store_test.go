@@ -56,7 +56,7 @@ func TestOpenPragmasAndBackup(t *testing.T) {
 		defer conn.Close()
 		conns = append(conns, conn)
 		for name, want := range map[string]string{
-			"journal_mode": "wal", "foreign_keys": "1", "synchronous": "1", "cache_size": "-8000", "busy_timeout": "5000", "user_version": "1",
+			"journal_mode": "wal", "foreign_keys": "1", "synchronous": "1", "cache_size": "-8000", "busy_timeout": "5000", "user_version": "2",
 		} {
 			var got string
 			if err := conn.QueryRowContext(ctx, "PRAGMA "+name).Scan(&got); err != nil || got != want {
@@ -382,6 +382,17 @@ func BenchmarkSearch20000(b *testing.B) {
 			}
 		}
 		seedDoc(b, db, p.ID, fmt.Sprintf("Document %d", i), bodies)
+	}
+	docs, err := db.Documents(b.Context(), p.ID)
+	if err != nil {
+		b.Fatal(err)
+	}
+	for i, d := range docs {
+		if i%5 == 0 {
+			if _, err := db.SetDocumentMain(b.Context(), p.ID, d.ID, true); err != nil {
+				b.Fatal(err)
+			}
+		}
 	}
 	samples := make([]time.Duration, 0, 100000)
 	b.ResetTimer()
