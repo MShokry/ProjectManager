@@ -18,6 +18,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	fakeSetup()
 	fakeclaude.Main()
 	os.Exit(m.Run())
 }
@@ -122,10 +123,10 @@ func TestSuccessCostAndArguments(t *testing.T) {
 	}
 	want := []string{"-p", "--output-format", "stream-json", "--verbose", "--model", "sonnet", "--effort", "low",
 		"--tools", "", "--disable-slash-commands", "--strict-mcp-config", "--mcp-config", c.Flag("--mcp-config"),
-		"--allowedTools", "mcp__pm__kb_search,mcp__pm__kb_read,mcp__pm__list_documents,mcp__pm__list_records,mcp__pm__get_record,mcp__pm__propose_change",
+		"--allowedTools", "mcp__pm__kb_search,mcp__pm__kb_read,mcp__pm__list_documents,mcp__pm__list_records,mcp__pm__get_record,mcp__pm__propose_change,mcp__pm__kb_list,mcp__pm__calc",
 		"--permission-mode", "dontAsk", "--permission-prompts", "none", "--setting-sources", "",
 		"--settings", `{"autoMemoryEnabled":false,"enableArtifact":false,"disableClaudeAiConnectors":true}`,
-		"--system-prompt-file", c.Flag("--system-prompt-file"), "--max-turns", "12", "--max-budget-usd", "0.50",
+		"--system-prompt-file", c.Flag("--system-prompt-file"), "--max-turns", "20", "--max-budget-usd", "0.50",
 		"--session-id", sess.ID}
 	if !slices.Equal(c.Args, want) {
 		t.Errorf("arguments:\n got %q\nwant %q", c.Args, want)
@@ -173,10 +174,11 @@ func TestActivityAndNoise(t *testing.T) {
 
 func TestFailures(t *testing.T) {
 	for q, want := range map[string]string{
-		"fail":  "cli|Claude could not complete the request.",
-		"crash": "cli|Claude could not complete the request.",
-		"limit": "usage_limit|Your Claude usage limit is reached. It resets at (2026-12-24T18:00:00Z).",
-		"nomcp": "tools|The PM tool server did not connect. Run `pm doctor`.",
+		"fail":           "cli|Claude could not complete the request.",
+		"too many steps": "max_turns|The question needed too many steps. Ask it in parts.",
+		"crash":          "cli|Claude could not complete the request.",
+		"limit":          "usage_limit|Your Claude usage limit is reached. It resets at (2026-12-24T18:00:00Z).",
+		"nomcp":          "tools|The PM tool server did not connect. Run `pm doctor`.",
 	} {
 		t.Run(q, func(t *testing.T) {
 			e := newEnv(t)

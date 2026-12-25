@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -13,15 +14,22 @@ import (
 	"projectmanager/internal/textnorm"
 )
 
-const recordCols = "id,project_id,kind,title,body,status,owner,due,priority,probability,impact,extra,sources,created_at,updated_at,closed_at"
+const recordCols = "id,project_id,kind,title,body,status,owner,due,priority,probability,impact,extra,sources,created_at,updated_at,closed_at,baseline,done_on,date_rule,clause,side,loses_right,notice_days,repeat,amount,currency,direction,trigger,invoiced_on,days_effect,signed_on,response,reviewed_on,value,unit,term_key,baseline_source,due_computed"
 
 func scanRecord(row scanner) (r core.Record, err error) {
-	var extra, sources string
+	var extra, sources, dateRule, repeat string
 	if err = missing(row.Scan(&r.ID, &r.ProjectID, &r.Kind, &r.Title, &r.Body, &r.Status, &r.Owner, &r.Due, &r.Priority,
-		&r.Probability, &r.Impact, &extra, &sources, &r.CreatedAt, &r.UpdatedAt, &r.ClosedAt)); err != nil {
+		&r.Probability, &r.Impact, &extra, &sources, &r.CreatedAt, &r.UpdatedAt, &r.ClosedAt, &r.Baseline, &r.DoneOn, &dateRule, &r.Clause, &r.Side, &r.LosesRight, &r.NoticeDays, &repeat, &r.Amount, &r.Currency, &r.Direction, &r.Trigger, &r.InvoicedOn, &r.DaysEffect, &r.SignedOn, &r.Response, &r.ReviewedOn, &r.Value, &r.Unit, &r.TermKey, &r.BaselineSource, &r.DueComputed)); err != nil {
+		return
+	}
+	if err = json.Unmarshal([]byte(dateRule), &r.DateRule); err != nil {
+		return
+	}
+	if err = json.Unmarshal([]byte(repeat), &r.Repeat); err != nil {
 		return
 	}
 	r.Extra = json.RawMessage(extra)
+	r.Warnings = recordWarnings(r)
 	err = json.Unmarshal([]byte(sources), &r.Sources)
 	if r.Sources == nil {
 		r.Sources = []core.Source{}
@@ -53,7 +61,37 @@ func patchRecord(r core.Record, p core.RecordPatch) (core.Record, error) {
 		r.Status = statuses[0]
 		r.Extra = json.RawMessage("{}")
 		r.CreatedAt = now()
+		if r.Kind == "obligation" {
+			r.NoticeDays = 14
+		}
 	}
+	set(&r.Baseline, p.Baseline)
+	set(&r.DoneOn, p.DoneOn)
+	if p.DateRule != nil {
+		v := *p.DateRule
+		r.DateRule = &v
+	}
+	set(&r.Clause, p.Clause)
+	set(&r.Side, p.Side)
+	set(&r.LosesRight, p.LosesRight)
+	set(&r.NoticeDays, p.NoticeDays)
+	if p.Repeat != nil {
+		v := *p.Repeat
+		r.Repeat = &v
+	}
+	set(&r.Amount, p.Amount)
+	set(&r.Currency, p.Currency)
+	set(&r.Direction, p.Direction)
+	set(&r.Trigger, p.Trigger)
+	set(&r.InvoicedOn, p.InvoicedOn)
+	set(&r.DaysEffect, p.DaysEffect)
+	set(&r.SignedOn, p.SignedOn)
+	set(&r.Response, p.Response)
+	set(&r.ReviewedOn, p.ReviewedOn)
+	set(&r.Value, p.Value)
+	set(&r.Unit, p.Unit)
+	set(&r.TermKey, p.TermKey)
+	set(&r.BaselineSource, p.BaselineSource)
 	set(&r.Title, p.Title)
 	set(&r.Body, p.Body)
 	set(&r.Status, p.Status)
@@ -83,8 +121,12 @@ func patchRecord(r core.Record, p core.RecordPatch) (core.Record, error) {
 	if r.Sources == nil {
 		r.Sources = []core.Source{}
 	}
+	if err := validateDetails(&r); err != nil {
+		return core.Record{}, err
+	}
 	r.UpdatedAt = now()
-	if !core.ClosedStatuses[r.Status] {
+	r.Warnings = recordWarnings(r)
+	if !core.IsClosed(r.Kind, r.Status) {
 		r.ClosedAt = ""
 	} else if r.ClosedAt == "" {
 		r.ClosedAt = r.UpdatedAt
@@ -106,12 +148,12 @@ func saveRecord(ctx context.Context, tx *sql.Tx, r core.Record) (core.Record, er
 	if err != nil {
 		return core.Record{}, err
 	}
-	args := []any{r.Title, r.Body, r.Status, r.Owner, r.Due, r.Priority, r.Probability, r.Impact, string(r.Extra), string(sources), r.UpdatedAt, r.ClosedAt}
+	args := []any{r.Title, r.Body, r.Status, r.Owner, r.Due, r.Priority, r.Probability, r.Impact, string(r.Extra), string(sources), r.UpdatedAt, r.ClosedAt, r.Baseline, r.DoneOn, encodeJSON(r.DateRule), r.Clause, r.Side, r.LosesRight, r.NoticeDays, encodeJSON(r.Repeat), r.Amount, r.Currency, r.Direction, r.Trigger, r.InvoicedOn, r.DaysEffect, r.SignedOn, r.Response, r.ReviewedOn, r.Value, r.Unit, r.TermKey, r.BaselineSource, r.DueComputed}
 	if r.ID == 0 {
-		err = tx.QueryRowContext(ctx, `INSERT INTO records(title,body,status,owner,due,priority,probability,impact,extra,sources,updated_at,closed_at,project_id,kind,created_at)
-			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, append(args, r.ProjectID, r.Kind, r.CreatedAt)...).Scan(&r.ID)
+		err = tx.QueryRowContext(ctx, `INSERT INTO records(title,body,status,owner,due,priority,probability,impact,extra,sources,updated_at,closed_at,baseline,done_on,date_rule,clause,side,loses_right,notice_days,repeat,amount,currency,direction,trigger,invoiced_on,days_effect,signed_on,response,reviewed_on,value,unit,term_key,baseline_source,due_computed,project_id,kind,created_at)
+			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, append(args, r.ProjectID, r.Kind, r.CreatedAt)...).Scan(&r.ID)
 	} else {
-		err = affected(tx.ExecContext(ctx, `UPDATE records SET title=?,body=?,status=?,owner=?,due=?,priority=?,probability=?,impact=?,extra=?,sources=?,updated_at=?,closed_at=?
+		err = affected(tx.ExecContext(ctx, `UPDATE records SET title=?,body=?,status=?,owner=?,due=?,priority=?,probability=?,impact=?,extra=?,sources=?,updated_at=?,closed_at=?,baseline=?,done_on=?,date_rule=?,clause=?,side=?,loses_right=?,notice_days=?,repeat=?,amount=?,currency=?,direction=?,trigger=?,invoiced_on=?,days_effect=?,signed_on=?,response=?,reviewed_on=?,value=?,unit=?,term_key=?,baseline_source=?,due_computed=?
 			WHERE project_id=? AND id=?`, append(args, r.ProjectID, r.ID)...))
 	}
 	return r, err
@@ -124,8 +166,15 @@ func (d *DB) CreateRecord(ctx context.Context, projectID int64, p core.RecordPat
 			return err
 		}
 		r, err := patchRecord(core.Record{ProjectID: projectID}, p)
+		if err != nil {
+			return err
+		}
+		if err := baselineChange(ctx, tx, core.Record{}, &r, p); err != nil {
+			return err
+		}
+		plan, err := planDates(ctx, tx, core.Record{}, r, p)
 		if err == nil {
-			out, err = saveRecord(ctx, tx, r)
+			out, err = applyPlan(ctx, tx, plan, 0, "user")
 		}
 		return err
 	})
@@ -133,19 +182,7 @@ func (d *DB) CreateRecord(ctx context.Context, projectID int64, p core.RecordPat
 }
 
 func (d *DB) UpdateRecord(ctx context.Context, projectID, id int64, p core.RecordPatch) (core.Record, error) {
-	var out core.Record
-	err := d.write(ctx, func(tx *sql.Tx) error {
-		r, err := getRecord(ctx, tx, projectID, id)
-		if err != nil {
-			return err
-		}
-		r, err = patchRecord(r, p)
-		if err == nil {
-			out, err = saveRecord(ctx, tx, r)
-		}
-		return err
-	})
-	return out, err
+	return d.ApplyRecordDates(ctx, projectID, id, p, "")
 }
 
 func (d *DB) Record(ctx context.Context, projectID, id int64) (core.Record, error) {
@@ -153,17 +190,29 @@ func (d *DB) Record(ctx context.Context, projectID, id int64) (core.Record, erro
 }
 
 func (d *DB) DeleteRecord(ctx context.Context, projectID, id int64) error {
-	return affected(d.db.ExecContext(ctx, "DELETE FROM records WHERE project_id=? AND id=?", projectID, id))
+	return d.write(ctx, func(tx *sql.Tx) error {
+		ref := fmt.Sprintf("r:%d", id)
+		var used bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM records WHERE project_id=? AND id!=? AND (trigger=? OR json_extract(date_rule,'$.after')=?))`, projectID, id, ref, ref).Scan(&used); err != nil {
+			return err
+		}
+		if used {
+			return fmt.Errorf("%w: this record is used by another record’s date rule or payment trigger", core.ErrConflict)
+		}
+		return affected(tx.ExecContext(ctx, "DELETE FROM records WHERE project_id=? AND id=?", projectID, id))
+	})
 }
 
 var closedSQL = func() string {
-	values := make([]string, 0, len(core.ClosedStatuses))
-	for status := range core.ClosedStatuses {
-		values = append(values, "'"+status+"'")
+	var conditions []string
+	for kind, statuses := range core.ClosedByKind {
+		conditions = append(conditions, "(kind='"+kind+"' AND status IN ('"+strings.Join(statuses, "','")+"'))")
 	}
-	sort.Strings(values)
-	return "status IN (" + strings.Join(values, ",") + ")"
+	sort.Strings(conditions)
+	return strings.Join(conditions, " OR ")
 }()
+
+const effectiveDue = "coalesce(nullif(due,''),baseline)"
 
 func (d *DB) Records(ctx context.Context, f core.RecordFilter) ([]core.Record, error) {
 	if f.ProjectID != 0 {
@@ -212,10 +261,10 @@ func (d *DB) Records(ctx context.Context, f core.RecordFilter) ([]core.Record, e
 		args = append(args, f.Status)
 	}
 	if f.DueBefore != "" {
-		q += " AND due!='' AND due<=?"
+		q += " AND " + effectiveDue + "!='' AND " + effectiveDue + "<=?"
 		args = append(args, f.DueBefore)
 	}
-	q += " ORDER BY " + closedSQL + ", due='', due, id"
+	q += " ORDER BY " + closedSQL + ", " + effectiveDue + "='', " + effectiveDue + ", id"
 	rows, err := d.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
@@ -240,6 +289,14 @@ func (d *DB) Records(ctx context.Context, f core.RecordFilter) ([]core.Record, e
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// AllRecords is VaultRecords after a check that the project exists.
+func (d *DB) AllRecords(ctx context.Context, projectID int64) ([]core.Record, error) {
+	if err := checkProject(ctx, d.db, projectID); err != nil {
+		return nil, err
+	}
+	return d.VaultRecords(ctx, projectID)
 }
 
 // VaultRecords returns every record in a project for the generated vault.
@@ -285,7 +342,18 @@ func proposedRecord(ctx context.Context, tx *sql.Tx, p core.Proposal) (core.Reco
 	default:
 		return core.Record{}, invalid("unknown proposal action")
 	}
-	return patchRecord(r, p.Fields)
+	if p.Fields.Status != nil && !core.IsClosed(r.Kind, *p.Fields.Status) && p.Fields.DoneOn == nil && r.DoneOn != "" {
+		empty := ""
+		p.Fields.DoneOn = &empty
+	}
+	updated, err := patchRecord(r, p.Fields)
+	if err == nil {
+		err = baselineChange(ctx, tx, r, &updated, p.Fields)
+	}
+	if err == nil {
+		_, err = planDates(ctx, tx, r, updated, p.Fields)
+	}
+	return updated, err
 }
 
 func (d *DB) CreateProposal(ctx context.Context, p core.Proposal) (core.Proposal, error) {
@@ -347,7 +415,18 @@ func (d *DB) DecideProposal(ctx context.Context, projectID, id int64, accept boo
 					}
 				}
 			}
-			record, err = saveRecord(ctx, tx, r)
+			var old core.Record
+			if r.ID != 0 {
+				old, err = getRecord(ctx, tx, projectID, r.ID)
+				if err != nil {
+					return err
+				}
+			}
+			plan, err := planDates(ctx, tx, old, r, p.Fields)
+			if err != nil {
+				return err
+			}
+			record, err = applyPlan(ctx, tx, plan, r.ID, fmt.Sprintf("proposal:%d", p.ID))
 			if err != nil {
 				return err
 			}

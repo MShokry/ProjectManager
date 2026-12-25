@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"projectmanager/internal/agent"
+	"projectmanager/internal/clock"
 	"projectmanager/internal/core"
 	"projectmanager/internal/desktop"
 	"projectmanager/internal/rc"
@@ -93,7 +94,7 @@ func New(o Options) *Server {
 		o.Open = desktop.Open
 	}
 	if o.Today == nil {
-		o.Today = func() string { return time.Now().Format("2006-01-02") }
+		o.Today = clock.Today
 	}
 	return &Server{Options: o, ping: 15 * time.Second, stop: make(chan struct{})}
 }
@@ -231,6 +232,15 @@ func (s *Server) Handler() http.Handler {
 	handle("POST "+p+"/documents", s.project(s.upload))
 	handle("POST "+p+"/documents/{doc}/exclude", s.project(s.exclude))
 	handle("POST "+p+"/documents/{doc}/main", s.project(s.setDocumentMain))
+	handle("POST "+p+"/documents/{doc}/type", s.project(s.setDocumentType))
+	handle("POST "+p+"/setup/estimate", s.project(s.setupEstimate))
+	handle("GET "+p+"/setup", s.project(s.setupLatest))
+	handle("POST "+p+"/setup", s.project(s.setupStart))
+	handle("GET "+p+"/setup/{run}", s.project(s.setupStatus))
+	handle("POST "+p+"/setup/{run}/read-more", s.project(s.setupMore))
+	handle("GET "+p+"/setup/{run}/items", s.project(s.setupItems))
+	handle("GET "+p+"/setup/{run}/clauses/{ref}", s.project(s.setupClause))
+	handle("POST "+p+"/setup/{run}/decide", s.project(s.setupDecide))
 	handle("POST "+p+"/scan", s.project(s.scan))
 	handle("GET "+p+"/search", s.project(s.search))
 	handle("GET "+p+"/chunks/{chunk}", s.project(s.chunks))
@@ -238,6 +248,11 @@ func (s *Server) Handler() http.Handler {
 	handle("POST "+p+"/records", s.project(s.createRecord))
 	handle("GET "+p+"/records/{rec}", s.project(s.getRecord))
 	handle("PATCH "+p+"/records/{rec}", s.project(s.patchRecord))
+	handle("POST "+p+"/records/{rec}/dates/preview", s.project(s.previewRecordDates))
+	handle("POST "+p+"/calendar/preview", s.project(s.previewCalendar))
+	handle("POST "+p+"/records/{rec}/dates/apply", s.project(s.applyRecordDates))
+	handle("GET "+p+"/records/{rec}/history", s.project(s.recordHistory))
+	handle("GET "+p+"/record-history", s.project(s.recordHistory))
 	handle("DELETE "+p+"/records/{rec}", s.project(s.deleteRecord))
 	handle("GET "+p+"/proposals", s.project(s.listProposals))
 	handle("POST "+p+"/proposals/{prop}", s.project(s.decideProposal))

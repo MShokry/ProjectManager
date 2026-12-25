@@ -87,6 +87,8 @@ func (m *Manager) exec(ctx context.Context, path string, args []string, dir, std
 		return out, &turnError{"usage_limit", limitMessage(out.resetsAt), err}
 	}
 	switch {
+	case out.maxTurns:
+		return out, &turnError{"max_turns", "The question needed too many steps. Ask it in parts.", err}
 	case strings.Contains(lower, "no conversation found"):
 		return out, &turnError{"lost_session", "The Claude conversation could not be resumed.", err}
 	case strings.Contains(lower, "is already in use"):

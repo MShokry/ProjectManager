@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"log"
 	"os"
 	"path/filepath"
@@ -15,8 +16,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"projectmanager/internal/clock"
 	"projectmanager/internal/core"
 	"projectmanager/internal/ground"
+	"projectmanager/internal/insight"
 	"projectmanager/internal/mcpserver"
 )
 
@@ -97,6 +100,7 @@ type Manager struct {
 	runs     map[string]*Run // by turn id
 	busy     map[int64]bool
 	versions map[string]string // path+mtime -> version
+	maps     map[string]uint32 // session -> sum of the last map sent
 }
 
 // NewManager returns a manager. Close stops it.
@@ -108,7 +112,7 @@ func NewManager(cfg Config) *Manager {
 		cfg.KillDelay = defaultKillDelay
 	}
 	ctx, end := context.WithCancel(context.Background())
-	return &Manager{cfg: cfg, ctx: ctx, end: end, runs: map[string]*Run{}, busy: map[int64]bool{}, versions: map[string]string{}}
+	return &Manager{cfg: cfg, ctx: ctx, end: end, runs: map[string]*Run{}, busy: map[int64]bool{}, versions: map[string]string{}, maps: map[string]uint32{}}
 }
 
 // Close cancels running turns and waits until their processes are gone.
@@ -467,7 +471,16 @@ func (m *Manager) fresh(ctx context.Context, r *Run, path string, st *turnState,
 			}
 			question = history(prev) + question
 		}
-		out, err := m.invoke(ctx, r, path, st.sess, t, resume, question)
+		pmap, sum, err := m.projectMap(ctx, r.Scope, st.sess.ID, t.ID)
+		if err != nil {
+			return outcome{}, err
+		}
+		out, err := m.invoke(ctx, r, path, st.sess, t, resume, pmap+question)
+		if err == nil && pmap != "" {
+			m.mu.Lock()
+			m.maps[st.sess.ID] = sum
+			m.mu.Unlock()
+		}
 		if attempt == 0 {
 			switch {
 			case resume && errorCode(err) == "lost_session":
@@ -510,7 +523,7 @@ func arguments(model, effort, budget, mcpFile, promptFile, sessionID string, por
 		"--permission-mode", "dontAsk", "--permission-prompts", "none",
 		"--setting-sources", "",
 		"--settings", `{"autoMemoryEnabled":false,"enableArtifact":false,"disableClaudeAiConnectors":true}`,
-		"--system-prompt-file", promptFile, "--max-turns", "12", "--max-budget-usd", budget}
+		"--system-prompt-file", promptFile, "--max-turns", "20", "--max-budget-usd", budget}
 	if resume {
 		return append(args, "--resume", sessionID)
 	}
@@ -565,4 +578,48 @@ func (m *Manager) invoke(ctx context.Context, r *Run, path string, sess core.Ses
 
 	onActivity := func(a Activity) { r.update(func() { r.acts = append(r.acts, a) }) }
 	return m.exec(ctx, path, args, dir, question, onActivity)
+}
+
+// projectMap returns the map to send with a question: on the first question of
+// a session and again when it changes. Its lines are logged as shown, so their
+// refs can be cited.
+func (m *Manager) projectMap(ctx context.Context, scope int64, sessionID, turnID string) (string, uint32, error) {
+	if scope == 0 {
+		return "", 0, nil
+	}
+	project, err := m.cfg.Store.Project(ctx, scope)
+	if err != nil {
+		return "", 0, err
+	}
+	records, err := m.cfg.Store.AllRecords(ctx, scope)
+	if err != nil {
+		return "", 0, err
+	}
+	documents, err := m.cfg.Store.Documents(ctx, scope)
+	if err != nil {
+		return "", 0, err
+	}
+	text, lines := insight.ProjectMap(project, records, documents, clock.Today())
+	if text == "" {
+		return "", 0, nil
+	}
+	sum := crc32.ChecksumIEEE([]byte(text))
+	m.mu.Lock()
+	last, sent := m.maps[sessionID]
+	m.mu.Unlock()
+	if sent && last == sum {
+		return "", sum, nil
+	}
+	var shown []core.Retrieval
+	for _, l := range lines {
+		if l.Ref != "" {
+			shown = append(shown, core.Retrieval{SessionID: sessionID, TurnID: turnID, ProjectID: scope, Ref: l.Ref, Text: l.Text})
+		}
+	}
+	if len(shown) > 0 {
+		if err := m.cfg.Store.LogRetrievals(ctx, shown); err != nil {
+			return "", 0, err
+		}
+	}
+	return "Project map, made by the app (where to look; cite a record by its ref):\n" + text + "\nQuestion:\n", sum, nil
 }

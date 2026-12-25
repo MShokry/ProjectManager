@@ -12,8 +12,8 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"projectmanager/internal/clock"
 	"slices"
-	"time"
 
 	"projectmanager/internal/core"
 )
@@ -23,14 +23,16 @@ const Prefix = "mcp__pm__"
 
 // Config selects what the server exposes.
 type Config struct {
-	Store     core.Store
-	ProjectID int64 // ignored when Portfolio
-	Portfolio bool
-	RC        bool // --surface rc: adds apply_proposal
-	SessionID string
-	TurnID    string
-	Version   string
-	Today     func() string // local date; defaults to time.Now
+	Store      core.Store
+	SetupID    int64
+	SetupBatch int
+	ProjectID  int64 // ignored when Portfolio
+	Portfolio  bool
+	RC         bool // --surface rc: adds apply_proposal
+	SessionID  string
+	TurnID     string
+	Version    string
+	Today      func() string // local date; defaults to time.Now
 }
 
 // SessionForRC is the retrieval session used by Remote Control of a project.
@@ -39,9 +41,9 @@ func SessionForRC(projectID int64) string { return fmt.Sprintf("rc-%d", projectI
 // ToolNames lists the tools of a scope, without apply_proposal.
 func ToolNames(portfolio bool) []string {
 	if portfolio {
-		return []string{"portfolio_overview", "kb_search", "kb_read", "list_records", "get_record"}
+		return []string{"portfolio_overview", "kb_search", "kb_read", "list_records", "get_record", "kb_list", "calc"}
 	}
-	return []string{"kb_search", "kb_read", "list_documents", "list_records", "get_record", "propose_change"}
+	return []string{"kb_search", "kb_read", "list_documents", "list_records", "get_record", "propose_change", "kb_list", "calc"}
 }
 
 type server struct{ Config }
@@ -69,7 +71,7 @@ const maxLine = 4 << 20
 // Serve answers JSON-RPC messages, one per line, until in ends.
 func Serve(ctx context.Context, cfg Config, in io.Reader, out io.Writer) error {
 	if cfg.Today == nil {
-		cfg.Today = func() string { return time.Now().Format("2006-01-02") }
+		cfg.Today = clock.Today
 	}
 	if cfg.RC {
 		if cfg.SessionID == "" {
@@ -80,6 +82,16 @@ func Serve(ctx context.Context, cfg Config, in io.Reader, out io.Writer) error {
 		}
 	}
 	s := &server{cfg}
+	if cfg.SessionID != "" && cfg.SetupID == 0 {
+		seen, err := cfg.Store.Retrieved(ctx, cfg.SessionID)
+		if err != nil {
+			return err
+		}
+		if seen["k:today"] != "Today = "+cfg.Today() {
+			// Direct MCP and Remote Control sessions may not have a chat session row.
+			_ = s.log(ctx, []core.Retrieval{{ProjectID: cfg.ProjectID, Ref: "k:today", Text: "Today = " + cfg.Today()}})
+		}
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	lines := make(chan []byte)

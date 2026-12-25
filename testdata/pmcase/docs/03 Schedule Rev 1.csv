@@ -1,0 +1,13 @@
+ID,Activity,Owner,Start,Finish,Predecessor,% complete,Status date
+1,Design package,Karim Fathy,2026-09-24,2026-10-24,,0,2026-09-27
+2,Civil and partitions,Omar Nabil,2026-10-18,2026-12-24,1,0,2026-09-27
+3,MEP shop drawings approved,Omar Nabil,2026-12-06,2026-12-06,1,0,2026-09-27
+4,MEP rough-in complete (P2),Omar Nabil,2026-11-01,2027-01-07,2,0,2026-09-27
+5,Chiller delivered to site,CoolAir,2026-12-20,2026-12-20,3,0,2026-09-27
+6,Chiller installed and tested,Omar Nabil,2026-12-21,2027-01-18,5,0,2026-09-27
+7,HIS configuration,Salma Adel,2026-11-01,2027-01-10,1,0,2026-09-27
+8,Patient data migration,Salma Adel,2027-01-11,2027-02-10,7,0,2026-09-27
+9,HIS Go-Live (P3),Salma Adel,2027-02-21,2027-02-21,8,0,2026-09-27
+10,Finishes,Omar Nabil,2027-01-19,2027-03-08,4;6,0,2026-09-27
+11,Testing and commissioning,Omar Nabil,2027-03-09,2027-03-22,9;10,0,2026-09-27
+12,Practical Completion (P4),Karim Fathy,2027-03-23,2027-03-23,11,0,2026-09-27

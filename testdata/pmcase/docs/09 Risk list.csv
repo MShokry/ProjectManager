@@ -1,0 +1,6 @@
+ID,Risk,Probability 1-5,Impact 1-5,Owner,Response,Last review
+R-01,Late patient data from the Client delays migration,4,4,Salma Adel,Agree format early; weekly follow-up,2026-10-20
+R-02,Chiller supplier delivers late,3,5,,Order early; check alternative supplier,2026-10-20
+R-03,Main power supply not ready before testing,3,4,,Ask the Client for the connection date,2026-10-20
+R-04,HIS lead leaves the project,2,4,Karim Fathy,Second engineer shadows the lead,2026-10-20
+R-05,Exchange rate increases cost of imported finishes,3,3,Karim Fathy,Buy before January,2026-10-20

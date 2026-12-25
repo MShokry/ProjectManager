@@ -60,6 +60,7 @@ function dashboard() {
   });
   const run = (source) => vm.runInContext(source, context);
   run(fs.readFileSync('static/i18n.js', 'utf8'));
+  for (const f of ['records', 'charts', 'today', 'setup']) run(fs.readFileSync('static/' + f + '.js', 'utf8'));
   run(fs.readFileSync('static/app.js', 'utf8').replace(/\nstart\(\);\s*$/, ''));
   const view = {
     alive: () => view.active,
@@ -298,4 +299,50 @@ test('update notes are plain text and only the update button applies', async () 
   assert.match(banner.textContent, /new dashboard tab/);
   const settings = run('state.settings.language = "ar"; state.update = {enabled:false, version:"dev"}; updateSettings()');
   assert.match(settings.textContent, /التحديثات غير مهيأة/);
+});
+
+test('the new screens render in both languages with every label translated', async () => {
+  const record = { id: 7, kind: 'obligation', title: 'Notice', status: 'open', owner: '', side: 'us', loses_right: true, due: '2027-01-03', warnings: [], sources: [], extra: {}, amount: '2760000', currency: 'EGP' };
+  const item = { record, date: '2027-01-03', days: 9, why: ['high', 'no_owner'] };
+  const today = {
+    date: '2026-12-25', proposals: [], deadlines: [item], owed: [item], money: [item], late_tasks: [item], week_tasks: [], blocked_tasks: [], ownerless_tasks: [], risks_issues: [item], not_imported: ['risk_register'],
+    changes: { since: '2026-12-21', documents: [{ id: 1, title: 'Minutes' }], document_count: 1, records: [{ record_id: 7, title: 'Notice', field: 'due', old: '2027-01-01', new: '2027-01-03' }] },
+    summary: { health: 'red', open_tasks: 0, open_issues: 0, next_milestone: 'Go-Live', next_milestone_due: '2027-03-04', reasons: [{ code: 'right_due', record_id: 7, title: 'Notice', days: 2 }] },
+    charts: {
+      milestones: { show: true, unmarked_damages: true, rows: [{ record_id: 1, title: 'Completion', baseline: '2027-03-23', due: '2027-04-13', done_on: '', slip: 21, damages: true, cost: '276000', currency: 'EGP' }, { record_id: 2, title: 'Go-Live', baseline: '2027-02-21', due: '', done_on: '', slip: null, cost: '' }] },
+      payments: [{ currency: 'EGP', paid: '3680000', late: '2760000', expected: '0', waiting: '4600000', price: '18400000', months: [{ month: '2026-12', paid: '0', late: '2760000', expected: '0' }], lines: [{ record_id: 7, title: 'P1', amount: '2760000', state: 'late', date: '2026-12-18' }, { record_id: 8, title: 'P2', amount: '4600000', state: 'waiting', date: '', waiting: 'Rough-in' }] }],
+    },
+  };
+  const setupItem = { id: 1, run_id: 3, key: 'price', group: 'terms', fields: { title: 'Price', value: '1' }, ref: 'c:1', clause: '5.1', quote: 'Price', state: 'ready', decision: 'pending', warnings: [], alternatives: [] };
+  for (const language of ['en', 'ar']) {
+    const { context, document, find, run, useAPI, view } = dashboard();
+    document.createElementNS = (_ns, tag) => new Element(tag);
+    context.language = language;
+    run('state.settings.language = language; applyLanguage()');
+    const missing = new Set();
+    context.missing = missing;
+    run('const realT = t; t = (key, vars) => { if (!(key in STRINGS[state.settings.language])) missing.add(key); return realT(key, vars); }');
+    const project = { id: 1, name: 'Alpha', description: '', our_party: 'Delta', root_dir: '/p', docs_dir: '/p/docs' };
+    context.project = project;
+    useAPI(async (_method, path) => {
+      if (path.endsWith('/today')) return today;
+      if (path.endsWith('/setup')) return { run: { id: 3, state: 'budget', looks_unsigned: true, unread: [{ ref: 'c:2', title: 'Contract', number: '9', heading: 'Scope' }], cost_usd: 1, budget_usd: 1 } };
+      if (path.endsWith('/items')) return { items: [setupItem, { ...setupItem, id: 2, group: 'parties', decision: 'recorded', record_id: 7, party: 'Delta' }, { ...setupItem, id: 3, group: 'duties', state: 'waiting', waiting_for: 'Go-Live', warnings: [{ code: 'check_number', detail: '5' }], rule: { n: 14, unit: 'calendar', dir: 'after', after: 'event:x' } }] };
+      if (path.includes('/history')) return { history: [{ field: 'status', old: 'open', new: 'met', changed_at: '2026-12-20T00:00:00Z' }] };
+      return { records: [record], documents: [], ingest: {} };
+    });
+    await run('state.projects = [project]; viewToday(view, project)');
+    assert.match(view.root.textContent, /276,000 EGP/);
+    assert.match(view.root.textContent, /Rough-in/);
+    await run('viewSetup(view, project)');
+    assert.ok(find('button').length > 3);
+    await run('viewRecords(view, project)');
+    for (const kind of run('KINDS')) {
+      context.kind = kind;
+      document.getElementById('dialog').showModal = () => {};
+      document.getElementById('dialog').querySelectorAll = () => [];
+      await run('recordDialog(project, { id: 7, kind, title: "x", status: STATUSES[kind][0], sources: [], warnings: ["unsigned_change_work"] }, null)');
+    }
+    assert.deepEqual([...missing], []);
+  }
 });

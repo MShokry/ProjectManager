@@ -27,7 +27,7 @@ var _ core.Vault = (*Vault)(nil)
 
 func New(s core.Store) *Vault { return &Vault{store: s} }
 
-var folders = []string{"Documents", "People", "Tasks", "Risks", "Decisions", "Milestones", "Meetings", "Changes", "Topics", "Notes"}
+var folders = []string{"Documents", "People", "Tasks", "Risks", "Decisions", "Milestones", "Meetings", "Changes", "Payments", "Obligations", "Terms", "Deliverables", "Topics", "Notes"}
 
 const maxManagedSize = 3 << 20
 

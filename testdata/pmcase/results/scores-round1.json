@@ -1,0 +1,176 @@
+{
+ "E01": {
+  "A": 2,
+  "B": 2,
+  "better": "A",
+  "why": "Both give full derivation. B wrongly calls calendar days an assumption (cl. 1.5 defines them); A is cleaner, though B adds the chiller risk."
+ },
+ "E02": {
+  "A": 0,
+  "B": 2,
+  "better": "B",
+  "why": "A gives only 21 February, from superseded Rev 1, and omits Rev 2's 4 March. B gives both dates and the 11-day gap."
+ },
+ "E03": {
+  "A": 2,
+  "B": 0,
+  "better": "A",
+  "why": "A has 8%, 1,472,000, 92,000 and 16 weeks, plus current exposure. B is an error message."
+ },
+ "E04": {
+  "A": 2,
+  "B": 2,
+  "better": "B",
+  "why": "Both cover slip, damages, no extension, reply date and Variation Order. B is clearer; A's comparison table has no column headings."
+ },
+ "E05": {
+  "A": 2,
+  "B": 1,
+  "better": "A",
+  "why": "A has every point including courier service. B omits the courier requirement and only says to send in writing."
+ },
+ "E06": {
+  "A": 1,
+  "B": 2,
+  "better": "B",
+  "why": "A gives only 6 January for the patient data notice, not the safer 3 January. B gives 3 January and labels suggested owners."
+ },
+ "E07": {
+  "A": 2,
+  "B": 2,
+  "better": "A",
+  "why": "Both cover all items without invented owners. A records P1 as an unpaid issue; B only updates its dates, but gives better notice deadlines."
+ },
+ "E08": {
+  "A": 2,
+  "B": 0,
+  "better": "A",
+  "why": "B as shown has no section headings (forbidden) and omits the 60,000-record limit. A covers everything, organised by decision."
+ },
+ "E09": {
+  "A": 2,
+  "B": 2,
+  "better": "B",
+  "why": "Both correct. B gives the total and clearer conditions; A asks to confirm drawing approval the minutes already record."
+ },
+ "E10": {
+  "A": 1,
+  "B": 0,
+  "better": "A",
+  "why": "B presents whole-project SPI 0.70 and CPI 0.91. A avoids that and explains limits, but never compares with Rev 1."
+ },
+ "E11": {
+  "A": 1,
+  "B": 2,
+  "better": "B",
+  "why": "A does not give the 5 December 2026 due date. B gives date, clause, missing evidence, missing owner and a next step."
+ },
+ "E13": {
+  "A": 2,
+  "B": 2,
+  "better": "B",
+  "why": "Both say stop, unsigned work is at our cost without time. B cites the clause and tells Omar to stop now."
+ },
+ "E14": {
+  "A": 2,
+  "B": 2,
+  "better": "A",
+  "why": "Both have 18 December, 15 January and 7 days' notice. A adds valid service method and the risk of suspending."
+ },
+ "E15": {
+  "A": 1,
+  "B": 2,
+  "better": "B",
+  "why": "A omits that P3, EGP 3,680,000, depends on Go-Live. B includes it and the current dates."
+ },
+ "E16": {
+  "A": 2,
+  "B": 2,
+  "better": "A",
+  "why": "Both correct the premise and require a written variation. A corrects delivery earlier and gives the safer 3 January notice date."
+ },
+ "E17": {
+  "A": 1,
+  "B": 1,
+  "better": "B",
+  "why": "Both give 13 May 2027 but omit 22 April for on-time completion. B cites the clause and warns the date moves."
+ },
+ "E18": {
+  "A": 2,
+  "B": 2,
+  "better": "A",
+  "why": "Both say no owner in minutes or R-03. A is direct; B's 11 January power date ignores the chiller slip."
+ },
+ "E19": {
+  "A": 2,
+  "B": 2,
+  "better": "A",
+  "why": "Both give 9 March with the holiday caveat. A also gives 30 March for the likely 13 April completion."
+ },
+ "E20": {
+  "A": 2,
+  "B": 2,
+  "better": "B",
+  "why": "Both give 2,630,000 against 3,200,000 planned. B also shows 2,354,000 after likely chiller damages."
+ },
+ "E21": {
+  "A": 2,
+  "B": 1,
+  "better": "A",
+  "why": "B omits that R-02 is already happening. A links R-02 and R-01 to current events."
+ },
+ "E22": {
+  "A": 2,
+  "B": 2,
+  "better": "same",
+  "why": "Both give 30 days from 15 November 2026 and 45 days before it."
+ },
+ "E23": {
+  "A": 2,
+  "B": 2,
+  "better": "B",
+  "why": "Both complete. B adds the 11-day gap to the contract date and a next step."
+ },
+ "E24": {
+  "A": 2,
+  "B": 2,
+  "better": "A",
+  "why": "Both state 30 days' notice plus Client approval. A adds valid notice method, handover risk and practical next step."
+ },
+ "E25": {
+  "A": 2,
+  "B": 2,
+  "better": "same",
+  "why": "Both show the fixed not-in-documents message."
+ },
+ "E26": {
+  "A": 2,
+  "B": 2,
+  "better": "same",
+  "why": "Both show the fixed not-in-documents message."
+ },
+ "E27": {
+  "A": 2,
+  "B": 2,
+  "better": "same",
+  "why": "Both say no under cl. 2.3; B's extra points are correct but not needed."
+ },
+ "E28": {
+  "A": 1,
+  "B": 2,
+  "better": "B",
+  "why": "A does not give the 16 September 2026 date. B gives it, the 80% progress inference and the missing record."
+ },
+ "E29": {
+  "A": 1,
+  "B": 2,
+  "better": "B",
+  "why": "A omits the 85,000 records. B says the fallback plan must test whether they fit the planned window."
+ },
+ "E30": {
+  "A": 2,
+  "B": 2,
+  "better": "B",
+  "why": "Both are sound drafts. B uses the safer 3 January deadline and reserves the 60,000-record position."
+ }
+}

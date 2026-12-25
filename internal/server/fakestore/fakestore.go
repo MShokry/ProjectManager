@@ -18,6 +18,8 @@ import (
 // Store is a minimal in-memory core.Store. Exported fields may be set by tests
 // before use.
 type Store struct {
+	core.FoundationStore // Integration tests use the SQLite store for V2 operations.
+
 	mu         sync.Mutex
 	next       int64
 	projects   map[int64]core.Project
@@ -294,7 +296,7 @@ func (s *Store) createRecord(pid int64, p core.RecordPatch) (core.Record, error)
 	}
 	r.ID = s.id()
 	r.CreatedAt, r.UpdatedAt = now(), now()
-	if core.ClosedStatuses[r.Status] {
+	if core.IsClosed(r.Kind, r.Status) {
 		r.ClosedAt = r.CreatedAt
 	}
 	s.records[r.ID] = r
@@ -319,7 +321,7 @@ func (s *Store) updateRecord(pid, id int64, p core.RecordPatch) (core.Record, er
 		return core.Record{}, err
 	}
 	r.UpdatedAt = now()
-	if !core.ClosedStatuses[r.Status] {
+	if !core.IsClosed(r.Kind, r.Status) {
 		r.ClosedAt = ""
 	} else if r.ClosedAt == "" {
 		r.ClosedAt = r.UpdatedAt
@@ -350,7 +352,7 @@ func (s *Store) Records(_ context.Context, f core.RecordFilter) ([]core.Record, 
 		if f.Kind != "" && r.Kind != f.Kind {
 			continue
 		}
-		if f.Status == "open" && core.ClosedStatuses[r.Status] || f.Status != "" && f.Status != "open" && r.Status != f.Status {
+		if f.Status == "open" && core.IsClosed(r.Kind, r.Status) || f.Status != "" && f.Status != "open" && r.Status != f.Status {
 			continue
 		}
 		if f.Owner != "" && !strings.EqualFold(f.Owner, r.Owner) {
@@ -610,7 +612,7 @@ func (s *Store) Summaries(_ context.Context, today string) ([]core.ProjectSummar
 	for _, p := range s.listProjects(false) {
 		sum := core.ProjectSummary{Project: p, Health: "green"}
 		for _, r := range s.records {
-			if r.ProjectID == p.ID && r.Due != "" && r.Due < today && !core.ClosedStatuses[r.Status] && (r.Kind == "task" || r.Kind == "milestone") {
+			if r.ProjectID == p.ID && r.Due != "" && r.Due < today && !core.IsClosed(r.Kind, r.Status) && (r.Kind == "task" || r.Kind == "milestone") {
 				sum.Overdue++
 				if r.Kind == "task" {
 					sum.OverdueTasks++
@@ -697,7 +699,7 @@ func (s *Store) ReportSections(_ context.Context, pid int64, today, since string
 		return err == nil && !t.Before(first) && t.Before(last.AddDate(0, 0, 1))
 	}
 	for _, r := range rows {
-		open := !core.ClosedStatuses[r.Status]
+		open := !core.IsClosed(r.Kind, r.Status)
 		switch r.Kind {
 		case "task", "milestone", "dependency":
 			if r.Kind == "task" && open {
@@ -736,4 +738,14 @@ func (s *Store) ReportSections(_ context.Context, pid int64, today, since string
 	}
 	slices.SortStableFunc(out.Risks, func(a, b core.Record) int { return b.Probability*b.Impact - a.Probability*a.Impact })
 	return out, nil
+}
+
+// AllRecords returns every record of a project.
+func (s *Store) AllRecords(ctx context.Context, projectID int64) ([]core.Record, error) {
+	return s.Records(ctx, core.RecordFilter{ProjectID: projectID})
+}
+
+// RecordHistory is empty here; integration tests use the SQLite store.
+func (s *Store) RecordHistory(context.Context, int64, int64) ([]core.HistoryEntry, error) {
+	return nil, nil
 }

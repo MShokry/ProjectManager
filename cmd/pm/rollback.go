@@ -62,7 +62,11 @@ func rollback(ctx context.Context, home, path, current string, database bool, ou
 			return err
 		}
 		if currentSchema > supported && !database {
-			return fmt.Errorf("database schema %d is newer than pm %s supports (%d); run pm rollback --database to restore the matching backup", currentSchema, oldVersion, supported)
+			copied := ""
+			if c := store.UpgradeCopy(pathDB); c != "" {
+				copied = "; the copy made before the upgrade is " + c
+			}
+			return fmt.Errorf("database schema %d is newer than pm %s supports (%d); run pm rollback --database to restore the matching backup%s", currentSchema, oldVersion, supported, copied)
 		}
 	} else if !os.IsNotExist(err) || database {
 		return err
@@ -75,6 +79,9 @@ func rollback(ctx context.Context, home, path, current string, database bool, ou
 		backup = update.BackupPath(home, current)
 		v, err := store.InspectSchema(ctx, backup)
 		if err != nil {
+			if c := store.UpgradeCopy(pathDB); c != "" {
+				return fmt.Errorf("open matching backup %s: %w; the copy made before the upgrade is %s (stop pm, then use it in place of %s)", backup, err, c, pathDB)
+			}
 			return fmt.Errorf("open matching backup %s: %w", backup, err)
 		}
 		if v < 1 || v > supported {

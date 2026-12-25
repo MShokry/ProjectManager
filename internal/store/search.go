@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"sort"
 	"strings"
 
@@ -13,10 +14,28 @@ import (
 const rankedSearch = `SELECT ` + chunkCols + `, chunks_fts.rank * (1.0 + 0.20 * d.main) AS weighted_rank
 	FROM chunks_fts JOIN chunks c ON c.id=chunks_fts.rowid JOIN documents d ON d.id=c.document_id
 	WHERE chunks_fts MATCH ? AND chunks_fts.rank MATCH 'bm25(5.0,3.0,1.0)'
-	AND c.project_id=? AND d.status IN ('ready','needs_ocr') ORDER BY weighted_rank, c.id`
+	AND c.project_id=? AND d.status IN ('ready','needs_ocr')`
 
 func (d *DB) Search(ctx context.Context, projectID int64, query string, limit int) ([]core.Hit, error) {
+	return d.SearchFiltered(ctx, projectID, query, limit, core.SearchFilter{})
+}
+func (d *DB) SearchFiltered(ctx context.Context, projectID int64, query string, limit int, f core.SearchFilter) ([]core.Hit, error) {
 	limit = min(20, max(1, limit))
+	var conditions strings.Builder
+	var filters []any
+	if len(f.Types) > 0 {
+		conditions.WriteString(" AND coalesce(nullif(d.type_override,''),d.type) IN (" + strings.TrimSuffix(strings.Repeat("?,", len(f.Types)), ",") + ")")
+		for _, typ := range f.Types {
+			if !slices.Contains(core.DocumentTypes, typ) {
+				return nil, invalid("unknown document type")
+			}
+			filters = append(filters, typ)
+		}
+	}
+	if f.CurrentOnly {
+		conditions.WriteString(" AND d.current")
+	}
+	sqlSearch := rankedSearch + conditions.String() + " ORDER BY weighted_rank,c.id"
 	n := 0
 	for i := range query {
 		if n == 4000 {
@@ -49,14 +68,14 @@ func (d *DB) Search(ctx context.Context, projectID int64, query string, limit in
 	seen := make(map[int64]bool)
 	var overflow []core.Hit
 	run := func(match string) error {
-		rows, err := d.db.QueryContext(ctx, rankedSearch, match, projectID)
+		rows, err := d.db.QueryContext(ctx, sqlSearch, append([]any{match, projectID}, filters...)...)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for len(hits) < limit && rows.Next() {
 			var h core.Hit
-			if err := rows.Scan(&h.ID, &h.ProjectID, &h.DocumentID, &h.DocTitle, &h.Ord, &h.Locator, &h.Heading, &h.Body, &h.Main, &h.Score); err != nil {
+			if err := rows.Scan(&h.ID, &h.ProjectID, &h.DocumentID, &h.DocTitle, &h.Ord, &h.Locator, &h.Heading, &h.Body, &h.Main, &h.Clause, &h.Type, &h.DocDate, &h.Revision, &h.Current, &h.Score); err != nil {
 				return err
 			}
 			if seen[h.ID] {

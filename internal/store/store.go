@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -19,7 +20,7 @@ import (
 	"modernc.org/sqlite"
 )
 
-const SchemaVersion = 2
+const SchemaVersion = 3
 
 type DB struct{ db *sql.DB }
 
@@ -27,6 +28,9 @@ var _ core.Store = (*DB)(nil)
 
 //go:embed schema.sql
 var schema string
+
+//go:embed migrate-v3.sql
+var migrateV3 string
 
 func Open(ctx context.Context, path string) (*DB, error) {
 	path, err := filepath.Abs(path)
@@ -49,6 +53,10 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	}
 	conn.SetMaxOpenConns(4)
 	db := &DB{db: conn}
+	if err := db.keepBeforeUpgrade(ctx, path); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("copy the database before upgrading it: %w", err)
+	}
 	// Switching a brand-new database to WAL can race another opener before
 	// SQLite installs WAL's normal locking protocol.
 	deadline := time.Now().Add(5 * time.Second)
@@ -63,11 +71,35 @@ func Open(ctx context.Context, path string) (*DB, error) {
 				if _, err := tx.ExecContext(ctx, schema); err != nil {
 					return err
 				}
+				fallthrough
 			case 1:
-				if _, err := tx.ExecContext(ctx, "ALTER TABLE documents ADD COLUMN main INTEGER NOT NULL DEFAULT 0; PRAGMA user_version = 2"); err != nil {
+				if version == 1 {
+					if err := completeSchema1(ctx, tx); err != nil {
+						return err
+					}
+					if _, err := tx.ExecContext(ctx, "ALTER TABLE documents ADD COLUMN main INTEGER NOT NULL DEFAULT 0; PRAGMA user_version = 2"); err != nil {
+						return err
+					}
+				}
+				fallthrough
+			case 2:
+				if _, err := tx.ExecContext(ctx, migrateV3); err != nil {
+					return err
+				}
+				if err := backfillDocuments(ctx, tx); err != nil {
 					return err
 				}
 			case SchemaVersion:
+				// A development build made schema 3 before this column was added.
+				var has bool
+				if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM pragma_table_info('records') WHERE name='due_computed'").Scan(&has); err != nil {
+					return err
+				}
+				if !has {
+					if _, err := tx.ExecContext(ctx, "ALTER TABLE records ADD COLUMN due_computed INTEGER NOT NULL DEFAULT 0"); err != nil {
+						return err
+					}
+				}
 			default:
 				return fmt.Errorf("database schema %d is newer than this pm supports (%d); update pm or use pm rollback --database to restore a compatible backup", version, SchemaVersion)
 			}
@@ -90,6 +122,90 @@ func Open(ctx context.Context, path string) (*DB, error) {
 		return nil, err
 	}
 	return db, nil
+}
+
+// completeSchema1 adds the columns that the first 0.1.0 builds did not have yet:
+// they were added later without a new schema number.
+func completeSchema1(ctx context.Context, tx *sql.Tx) error {
+	for _, c := range []struct{ table, column, fill string }{
+		{"documents", "warning", ""},
+		{"records", "closed_at", ""},
+		{"sessions", "history_id", "UPDATE sessions SET history_id = id"},
+	} {
+		var has bool
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM pragma_table_info(?) WHERE name=?", c.table, c.column).Scan(&has); err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, "ALTER TABLE "+c.table+" ADD COLUMN "+c.column+" TEXT NOT NULL DEFAULT ''; "+c.fill); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// UpgradeCopy is the newest copy made before an upgrade of the database at
+// path, or "" when there is none.
+func UpgradeCopy(path string) string {
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		return ""
+	}
+	newest, when := "", time.Time{}
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), filepath.Base(path)+".before-schema-") {
+			continue
+		}
+		if info, err := e.Info(); err == nil && !info.ModTime().Before(when) {
+			newest, when = filepath.Join(filepath.Dir(path), e.Name()), info.ModTime()
+		}
+	}
+	return newest
+}
+
+// keepBeforeUpgrade saves a dated copy of an older database next to it at each
+// upgrade, so that a new version never changes the only copy of the user's data.
+func (d *DB) keepBeforeUpgrade(ctx context.Context, path string) error {
+	var version int
+	var err error
+	for range 200 {
+		if err = d.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); !busy(err) {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if err != nil || version < 1 || version >= SchemaVersion {
+		return err
+	}
+	base := fmt.Sprintf("%s.before-schema-%d-%s", path, SchemaVersion, time.Now().Format("20060102-150405"))
+	copyPath := base
+	for n := 2; ; n++ {
+		if _, err := os.Stat(copyPath); os.IsNotExist(err) {
+			break
+		} else if err != nil {
+			return err
+		}
+		copyPath = fmt.Sprintf("%s-%d", base, n)
+	}
+	dir, err := os.MkdirTemp(filepath.Dir(path), ".upgrade-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	tmp := filepath.Join(dir, "copy.db")
+	if _, err := d.db.ExecContext(ctx, "VACUUM INTO ?", tmp); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0600); err != nil {
+		return err
+	}
+	// Another process may have upgraded meanwhile: that copy is of no use.
+	if v, err := InspectSchema(ctx, tmp); err != nil || v >= SchemaVersion {
+		return err
+	}
+	return os.Rename(tmp, copyPath)
 }
 
 func databaseURL(path, mode string, normal bool) string {
@@ -174,16 +290,26 @@ func collect[T any](rows *sql.Rows, err error, scan func(scanner) (T, error)) ([
 	return out, rows.Err()
 }
 
-const projectCols = "id, slug, name, description, root_dir, docs_dir, status, archived, created_at, updated_at"
+const projectCols = "id, slug, name, description, root_dir, docs_dir, status, archived, created_at, updated_at, our_party, currency, weekend, holidays"
 
 func scanProject(row scanner) (p core.Project, err error) {
-	err = missing(row.Scan(&p.ID, &p.Slug, &p.Name, &p.Description, &p.RootDir, &p.DocsDir, &p.Status, &p.Archived, &p.CreatedAt, &p.UpdatedAt))
+	var weekend, holidays string
+	err = missing(row.Scan(&p.ID, &p.Slug, &p.Name, &p.Description, &p.RootDir, &p.DocsDir, &p.Status, &p.Archived, &p.CreatedAt, &p.UpdatedAt, &p.OurParty, &p.Currency, &weekend, &holidays))
+	if err == nil {
+		err = json.Unmarshal([]byte(weekend), &p.Weekend)
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(holidays), &p.Holidays)
+	}
 	return
 }
 
 var slugPattern = regexp.MustCompile(`^[a-z0-9-]{1,48}$`)
 
 func projectFields(p core.Project) error {
+	if err := validateCalendar(p); err != nil {
+		return err
+	}
 	if strings.TrimSpace(p.Name) == "" {
 		return invalid("project name is required")
 	}
@@ -250,6 +376,12 @@ func (d *DB) CreateProject(ctx context.Context, p core.Project) (core.Project, e
 	if p.RootDir == "" {
 		p.RootDir = filepath.Join(home, "ProjectManager", p.Slug)
 	}
+	if p.Weekend == nil {
+		p.Weekend = []int{5, 6}
+	}
+	if p.Holidays == nil {
+		p.Holidays = []string{}
+	}
 	p.CreatedAt = now()
 	p.UpdatedAt = p.CreatedAt
 	err = d.write(ctx, func(tx *sql.Tx) error {
@@ -309,8 +441,8 @@ func (d *DB) CreateProject(ctx context.Context, p core.Project) (core.Project, e
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		return tx.QueryRowContext(ctx, `INSERT INTO projects(slug,name,description,root_dir,docs_dir,status,archived,created_at,updated_at)
-			VALUES (?,?,?,?,?,?,?,?,?) RETURNING id`, p.Slug, p.Name, p.Description, p.RootDir, p.DocsDir, p.Status, p.Archived, p.CreatedAt, p.UpdatedAt).Scan(&p.ID)
+		return tx.QueryRowContext(ctx, `INSERT INTO projects(slug,name,description,root_dir,docs_dir,status,archived,created_at,updated_at,our_party,currency,weekend,holidays)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, p.Slug, p.Name, p.Description, p.RootDir, p.DocsDir, p.Status, p.Archived, p.CreatedAt, p.UpdatedAt, p.OurParty, p.Currency, encodeJSON(p.Weekend), encodeJSON(p.Holidays)).Scan(&p.ID)
 	})
 	if err != nil {
 		return core.Project{}, err
@@ -319,11 +451,7 @@ func (d *DB) CreateProject(ctx context.Context, p core.Project) (core.Project, e
 }
 
 func (d *DB) UpdateProject(ctx context.Context, p core.Project) (core.Project, error) {
-	if err := projectFields(p); err != nil {
-		return core.Project{}, err
-	}
-	return scanProject(d.db.QueryRowContext(ctx, `UPDATE projects SET name=?,description=?,status=?,archived=?,updated_at=? WHERE id=? RETURNING `+projectCols,
-		p.Name, p.Description, p.Status, p.Archived, now(), p.ID))
+	return d.ApplyCalendar(ctx, p, "")
 }
 
 func (d *DB) Project(ctx context.Context, id int64) (core.Project, error) {

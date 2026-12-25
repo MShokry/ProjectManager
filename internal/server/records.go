@@ -30,13 +30,24 @@ func (s *Server) listRecords(w http.ResponseWriter, r *http.Request, p core.Proj
 	if err := checkDate(f.DueBefore, "due_before"); err != nil {
 		return err
 	}
-	rs, err := s.Store.Records(r.Context(), f)
+	var rs []core.Record
+	var err error
+	if q.Get("links") != "" {
+		// What a form can link to is never cut off at the list limit.
+		if rs, err = s.Store.AllRecords(r.Context(), p.ID); err == nil {
+			rs = slices.DeleteFunc(rs, func(x core.Record) bool { return !linkKinds[x.Kind] })
+		}
+	} else {
+		rs, err = s.Store.Records(r.Context(), f)
+	}
 	if err != nil {
 		return err
 	}
 	writeJSON(w, 200, map[string]any{"records": list(rs)})
 	return nil
 }
+
+var linkKinds = map[string]bool{"milestone": true, "deliverable": true, "obligation": true, "payment": true, "change": true}
 
 // patch reads a RecordPatch; the store validates the values.
 func patch(r *http.Request) (core.RecordPatch, error) {

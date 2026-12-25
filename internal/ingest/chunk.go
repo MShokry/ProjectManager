@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"projectmanager/internal/core"
+	"projectmanager/internal/docmeta"
 	"projectmanager/internal/extract"
 )
 
@@ -23,6 +24,7 @@ func trimRunes(s string, limit int) string {
 
 func chunk(ctx context.Context, parts []extract.Part) ([]core.Chunk, error) {
 	var out []core.Chunk
+	var clause string
 	for _, p := range parts {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -32,28 +34,57 @@ func chunk(ctx context.Context, parts []extract.Part) ([]core.Chunk, error) {
 			out = appendRows(out, p, locator, heading)
 			continue
 		}
-		runes := []rune(strings.ReplaceAll(p.Text, "\r\n", "\n"))
-		for start := 0; start < len(runes); {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			end := findEnd(runes, start, target)
-			body := strings.TrimSpace(string(runes[start:end]))
-			if body != "" || heading != "" && len(out) == 0 {
-				out = append(out, core.Chunk{Locator: locator, Heading: heading, Body: body})
-			}
-			if end == len(runes) {
-				break
-			}
-			next := max(start+1, end-overlap)
-			for next < end-3*overlap/4 && !unicode.IsSpace(runes[next-1]) {
-				next++
-			}
-			start = next
+		body := strings.ReplaceAll(p.Text, "\r\n", "\n")
+		if n := docmeta.Clause(heading); n != "" {
+			clause = n
 		}
-		if len(runes) == 0 && heading != "" {
-			out = append(out, core.Chunk{Locator: locator, Heading: heading, Body: heading})
+		if clause == "" {
+			clause = "intro"
 		}
+		var part strings.Builder
+		flush := func() error {
+			runes := []rune(strings.TrimSpace(part.String()))
+			part.Reset()
+			for start := 0; start < len(runes); {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				end := findEnd(runes, start, target)
+				text := strings.TrimSpace(string(runes[start:end]))
+				if text != "" {
+					out = append(out, core.Chunk{Locator: locator, Heading: heading, Clause: clause, Body: text})
+				}
+				if end == len(runes) {
+					break
+				}
+				next := end
+				if clause == "intro" {
+					next = max(start+1, end-overlap)
+					for next < end-3*overlap/4 && !unicode.IsSpace(runes[next-1]) {
+						next++
+					}
+				}
+				start = next
+			}
+			return nil
+		}
+		for line := range strings.SplitSeq(body, "\n") {
+			if n := docmeta.Clause(line); n != "" {
+				if err := flush(); err != nil {
+					return nil, err
+				}
+				clause = n
+			}
+			part.WriteString(line)
+			part.WriteByte('\n')
+		}
+		if err := flush(); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(body) == "" && heading != "" {
+			out = append(out, core.Chunk{Locator: locator, Heading: heading, Clause: clause, Body: heading})
+		}
+
 	}
 	return out, nil
 }

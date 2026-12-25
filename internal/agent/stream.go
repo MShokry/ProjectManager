@@ -34,6 +34,8 @@ type outcome struct {
 	totalCost     float64
 	usage         usage
 	contextTokens int
+	budgetLimited bool
+	maxTurns      bool
 	limited       bool
 	resetsAt      int64
 }
@@ -154,6 +156,8 @@ func (p *parser) line(b []byte) {
 		}
 	case "result":
 		p.out.sawResult = true
+		p.out.budgetLimited = e.Subtype == "error_max_budget_usd"
+		p.out.maxTurns = e.Subtype == "error_max_turns"
 		p.out.isError = e.IsError || strings.HasPrefix(e.Subtype, "error")
 		p.out.result, p.out.errors, p.out.totalCost = e.Result, e.Errors, e.TotalCostUSD
 		if e.Usage != nil {

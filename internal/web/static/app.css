@@ -131,3 +131,50 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .doc-warning { white-space: normal; overflow-wrap: anywhere; }
 .update-notice { padding: .6rem 1rem; background: var(--soft); border-bottom: 1px solid var(--line); }
 .update-notes { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto; margin-block: .25rem; }
+
+.state.grey { color: var(--muted); }
+.state.grey::before { border-style: dotted; }
+.fields { display: grid; gap: 0 .75rem; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); align-items: start; }
+.fields > .check { align-self: center; margin-bottom: .6rem; }
+fieldset { border: 1px solid var(--line); border-radius: 4px; margin: 0 0 .6rem; padding: .35rem .5rem; min-width: 0; grid-column: 1 / -1; }
+legend { color: var(--muted); font-size: .8rem; }
+details { margin: .5rem 0; }
+summary { cursor: pointer; color: var(--accent); }
+.reasons, .moves { margin: .35rem 0; padding-inline-start: 1.2rem; }
+.choices { max-height: 16rem; overflow: auto; margin: .5rem 0; }
+.choices label { padding: .1rem 0; flex-wrap: wrap; }
+mark { background: var(--soft); color: inherit; font-weight: 600; }
+
+/* Charts: shapes and patterns carry the meaning, colour only helps. */
+.gantt { display: grid; grid-template-columns: minmax(7rem, 14rem) 1fr minmax(7rem, 14rem); gap: .25rem .75rem; align-items: center; border-bottom: 1px solid var(--line); padding: .2rem 0; }
+.gantt > * { min-width: 0; overflow-wrap: anywhere; }
+.gantt svg { display: block; overflow: visible; }
+.gantt.axis text { fill: currentColor; font-size: .78rem; }
+.gantt .ends { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .25rem; }
+.contract { fill: none; stroke: var(--text); stroke-width: 2; }
+.forecast { fill: var(--accent); }
+.actual { fill: var(--green); }
+.link-line { stroke: var(--muted); stroke-width: 2; }
+.link-late { stroke: var(--red); stroke-width: 3; }
+.now { stroke: var(--amber); stroke-width: 1; stroke-dasharray: 3 3; }
+.bar-paid { fill: var(--green); }
+.bar-late { fill: var(--red); }
+.bar-expected { fill: none; stroke: var(--accent); stroke-width: 2; }
+.stripe { stroke: var(--panel); stroke-width: 3; }
+.totals { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+.amount { display: inline-block; margin-inline-end: .5rem; }
+.amount::before { content: ""; display: inline-block; width: .6rem; height: .6rem; margin-inline-end: .25rem; border: 2px solid currentColor; }
+.amount.paid { color: var(--green); }
+.amount.paid::before { background: currentColor; }
+.amount.late { color: var(--red); }
+.amount.late::before { background: repeating-linear-gradient(45deg, currentColor 0 2px, transparent 2px 4px); }
+.amount.expected { color: var(--accent); }
+
+@media (min-width: 64rem) {
+  body.with-source main { margin-inline: 0 28rem; }
+}
+@media (max-width: 40rem) {
+  .gantt { grid-template-columns: 1fr; }
+  .gantt.axis > span { display: none; }
+  dialog { padding: .5rem; }
+}

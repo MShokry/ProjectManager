@@ -87,7 +87,7 @@ const select = (options, value, attrs) => {
 };
 
 function badge(value, label) {
-  const tone = { red: 'red', blocked: 'red', failed: 'red', amber: 'amber', at_risk: 'amber', needs_ocr: 'amber', missing: 'amber', green: 'green', ready: 'green', done: 'green' }[value] || '';
+  const tone = { grey: 'grey', red: 'red', blocked: 'red', failed: 'red', amber: 'amber', at_risk: 'amber', needs_ocr: 'amber', missing: 'amber', green: 'green', ready: 'green', done: 'green' }[value] || '';
   return h('span', { class: 'state ' + tone }, label);
 }
 
@@ -196,7 +196,7 @@ async function render() {
       if (r.view === 'settings') return await viewSettings(view, null);
       return await viewPortfolio(view);
     }
-    const views = { today: viewToday, chat: viewChat, documents: viewDocuments, records: viewRecords, report: viewReport, settings: viewSettings };
+    const views = { setup: viewSetup, today: viewToday, chat: viewChat, documents: viewDocuments, records: viewRecords, report: viewReport, settings: viewSettings };
     await (views[r.view] || viewToday)(view, project);
   } catch (e) {
     view.show(h('div', { class: 'panel error', role: 'alert' }, user('p', e.message || String(e)), btn(t('retry'), render)));
@@ -231,27 +231,6 @@ async function viewPortfolio(view) {
     h('div', { class: 'grid' }, list(t('overdue'), data.overdue, false), list(t('highRisks'), data.high_risks, true)));
 }
 
-async function viewToday(view, p) {
-  const data = await api('GET', `/api/projects/${p.id}/today`);
-  const s = data.summary;
-  const section = (title, records, risk) => panel(`${title} (${records.length})`, records.length ? table(
-    [t('title'), t('owner'), risk ? t('score') : t('due'), t('status')],
-    records.map((r) => [
-      recordLink(p, r), user('span', r.owner), risk ? num(r.probability * r.impact) : date(r.due, true), badge(r.status, statusName(r.status)),
-    ])) : empty('nothing'));
-  const quiet = !data.overdue.length && !data.due_soon.length && !data.blocked.length && !data.high_risks.length && !data.proposals.length;
-  view.show(
-    h('div', { class: 'head' },
-      h('div', null, user('h1', p.name), user('div', p.description, { class: 'muted' })),
-      h('div', { class: 'row' }, badge(s.health, `${t('health')}: ${t(s.health)}`),
-        h('span', { class: 'muted' }, `${t('openTasks')}: ${s.open_tasks} · ${t('openIssues')}: ${s.open_issues}`),
-        s.next_milestone ? h('span', { class: 'muted' }, `${t('nextMilestone')}: `, user('bdi', s.next_milestone), ' ', h('bdi', { dir: 'ltr' }, s.next_milestone_due)) : null)),
-    quiet ? panel(null, empty('nothingToday')) : null,
-    ...data.proposals.map((x) => proposalCard(p, x, render)),
-    h('div', { class: 'grid' }, section(t('overdue'), data.overdue), section(t('dueSoon'), data.due_soon),
-      section(t('blocked'), data.blocked), section(t('highRisks'), data.high_risks, true)));
-}
-
 function recordLink(p, r) {
   return h('button', { type: 'button', class: 'link', dir: 'auto', onclick: () => recordDialog(p, r, render) }, r.title);
 }
@@ -261,16 +240,26 @@ function proposalCard(p, x, done) {
   const value = (key, v) => {
     if (v === '' || v === undefined || v === null || (Array.isArray(v) && !v.length)) return t('emptyValue');
     if (key === 'sources') return v.map((src) => `${src.doc_title} · ${src.locator}`).join(', ');
+    if (key === 'date_rule') return v.after ? `${v.n} ${t('u_' + v.unit)} ${t(v.dir)} ${v.after}` : t('emptyValue');
+    if (key === 'repeat') return t('rep_' + v.mode);
+    if (typeof v === 'boolean') return t(v ? 'yes' : 'no');
     if (typeof v === 'object') return JSON.stringify(v);
-    return key === 'kind' ? t('k_' + v) : key === 'status' ? statusName(v) : key === 'priority' ? t(v) : String(v);
+    return key === 'kind' ? t('k_' + v) : key === 'status' ? statusName(v) : key === 'priority' ? t(v) : key === 'side' ? t('side_' + v) : key === 'direction' ? t('dir_' + v) : String(v);
   };
+  const labels = { kind: 'kind', title: 'title', body: 'details', status: 'status', owner: 'owner', due: 'due', priority: 'priority', probability: 'probability', impact: 'impact', sources: 'sources', date_rule: 'f_rule' };
   for (const [k, v] of Object.entries(x.fields)) {
-    const label = { kind: t('kind'), title: t('title'), body: t('details'), status: t('status'), owner: t('owner'), due: t('due'), priority: t('priority'), probability: t('probability'), impact: t('impact'), sources: t('sources') }[k] || k;
     const next = h('bdi', null, value(k, v));
     const change = x.previous ? [h('bdi', null, value(k, x.previous[k])), ' → ', next] : [next];
-    rows.push(h('dt', null, label), h('dd', null, change));
+    rows.push(h('dt', null, t(labels[k] || 'f_' + k)), h('dd', null, change));
   }
   const card = h('section', { class: 'panel proposal' });
+  // Accepting also moves the dates that depend on this one, so show them first.
+  const moves = h('div');
+  if (x.action === 'update' && ['due', 'baseline', 'done_on', 'date_rule'].some((k) => k in x.fields)) {
+    api('POST', `/api/projects/${p.id}/records/${x.record_id}/dates/preview`, x.fields).then((got) => {
+      if (got.moves?.length) moves.replaceChildren(h('strong', null, t('datesWillMove', { n: got.moves.length })), movesList(got.moves));
+    }).catch(() => {});
+  }
   const decide = async (accept) => {
     await api('POST', `/api/projects/${p.id}/proposals/${x.id}`, { accept });
     toast(t(accept ? 'accepted' : 'rejected'));
@@ -283,6 +272,7 @@ function proposalCard(p, x, done) {
     h('dl', null, rows),
     x.reason ? h('p', { class: 'muted' }, t('reason') + ': ', user('bdi', x.reason)) : '',
     sourceList(p.id, x.sources),
+    moves,
     h('div', { class: 'row' }, x.action === 'create' || x.previous ? btn(t('accept'), () => decide(true), 'primary') : null, btn(t('reject'), () => decide(false))));
   return card;
 }
@@ -316,6 +306,7 @@ function closeSource() {
   if (box.hidden) return;
   box.hidden = true;
   box.replaceChildren();
+  document.body?.classList.remove('with-source');
   if (sourceOpener && sourceOpener.isConnected) sourceOpener.focus();
 }
 
@@ -325,7 +316,7 @@ function showSource(c, opener) {
   const around = h('div');
   const close = h('button', { type: 'button', onclick: closeSource }, t('close'));
   const [type, id] = c.ref.split(':');
-  const more = type === 'c' ? btn(t('moreContext'), async (e) => {
+  const more = type === 'c' && !c.quote ? btn(t('moreContext'), async (e) => {
     try {
       const got = await api('GET', `/api/projects/${c.project_id}/chunks/${id}?around=0`);
       around.replaceChildren(...got.chunks.map((x) => h('div', null, h('div', { class: 'muted small', dir: 'auto' }, x.locator),
@@ -354,9 +345,11 @@ function showSource(c, opener) {
     user('h3', c.title), h('div', { class: 'muted small', dir: 'auto' }, type === 'r' ? t('k_' + c.locator) : type === 'p' ? t('projectSummary') : c.locator),
     c.main ? h('p', null, h('strong', null, t('mainDocument'))) : '',
     c.warning ? h('p', null, h('span', { class: 'flag' }, t('check')), ' ', t('checkHint')) : '',
+    c.quote ? h('p', { class: 'small' }, t('quote'), ': ', user('mark', c.quote)) : '',
     snapshot,
     more || '', around);
   box.hidden = false;
+  document.body?.classList.add('with-source');
   close.focus();
 }
 
@@ -591,6 +584,8 @@ async function viewChat(view, p) {
 
 // ---------- documents ----------
 
+const DOC_TYPES = ['contract', 'amendment', 'scope', 'schedule', 'budget', 'minutes', 'change', 'risk_register', 'payment', 'report', 'correspondence', 'unknown'];
+
 async function viewDocuments(view, p) {
   const base = `/api/projects/${p.id}`;
   const external = p.docs_dir.replace(/\\/g, '/') !== p.root_dir.replace(/\\/g, '/') + '/docs';
@@ -598,20 +593,21 @@ async function viewDocuments(view, p) {
   const list = h('div');
   const uploadBar = h('div', { role: 'status' });
   let timer = 0;
+  let docs = [];
+  const filter = h('input', { type: 'search', dir: 'auto', 'aria-label': t('filterDocs'), placeholder: t('filterDocs'), oninput: () => draw() });
+  const typeFilter = select([['', t('allTypes')], ...DOC_TYPES.map((x) => [x, t('dt_' + x)])], '', { 'aria-label': t('docType'), onchange: () => draw() });
   cleanups.push(() => clearTimeout(timer));
 
-  async function refresh() {
-    clearTimeout(timer);
-    const data = await api('GET', `${base}/documents`);
-    if (!view.alive()) return;
-    const s = data.ingest;
-    status.replaceChildren(
-      s.running ? h('div', null, t('scanning', { done: s.done, total: s.total }), ' ', user('bdi', s.current),
-        h('progress', { max: String(s.total || 1), value: String(s.done), 'aria-label': t('scanning', { done: s.done, total: s.total }) })) : '',
-      !s.running && s.last_scan ? h('div', { class: 'muted small' }, t('lastScan', { t: localTime(s.last_scan) })) : '',
-      s.error ? h('p', { class: 'late' }, t('scanError', { e: s.error })) : '');
-    const rows = data.documents.slice().sort((a, b) => Number(!!b.main) - Number(!!a.main)).map((d) => [
-      h('td', null, user('div', d.title), h('div', { class: 'muted small' }, h('bdi', { dir: 'ltr' }, (d.source === 'notes' ? 'vault/Notes/' : '') + d.rel_path))),
+  function draw() {
+    const q = filter.value.trim().toLowerCase();
+    const match = docs.filter((d) => (!typeFilter.value || (d.type || 'unknown') === typeFilter.value) && (!q || (d.title + ' ' + d.rel_path).toLowerCase().includes(q)));
+    // Thousands of files are filtered, never drawn all at once.
+    const rows = match.slice().sort((a, b) => Number(!!b.main) - Number(!!a.main)).slice(0, 200).map((d) => [
+      h('td', null, user('div', d.title), d.current === false ? h('span', { class: 'flag' }, t('olderRevision')) : null, h('div', { class: 'muted small' }, h('bdi', { dir: 'ltr' }, (d.source === 'notes' ? 'vault/Notes/' : '') + d.rel_path))),
+      h('td', null, select([['', d.type_override ? t('typeAuto') : `${t('dt_' + (d.type || 'unknown'))} (${t('auto')})`], ...DOC_TYPES.map((x) => [x, t('dt_' + x)])], d.type_override || '', {
+        'aria-label': `${t('docType')}: ${d.title}`,
+        onchange: (e) => run(e.target, async () => { await api('POST', `${base}/documents/${d.id}/type`, { type: e.target.value }); await refresh(); }),
+      }), d.doc_date ? h('div', { class: 'muted small' }, isoDate(d.doc_date), d.revision ? ` · ${t('revision')} ${d.revision}` : '') : null),
       h('td', { class: 'nowrap' }, d.ext.replace('.', '').toUpperCase()),
       h('td', { class: 'num' }, String(d.pages || ''), d.ocr_pages ? h('div', { class: 'muted small' }, t('ocrPages', { n: d.ocr_pages })) : ''),
       h('td', null, badge(d.status, statusName(d.status)), d.error ? user('div', d.error, { class: 'small' }) : '',
@@ -634,7 +630,21 @@ async function viewDocuments(view, p) {
         await refresh();
       }),
     ]);
-    list.replaceChildren(rows.length ? table([t('file'), t('kind'), t('pages'), t('status'), '', ''], rows) : empty('noDocuments'));
+    list.replaceChildren(match.length > rows.length ? h('p', { class: 'muted small' }, t('showingFirst', { n: rows.length, total: match.length })) : '', rows.length ? table([t('file'), t('docType'), t('kind'), t('pages'), t('status'), '', ''], rows) : empty(docs.length ? 'noHits' : 'noDocuments'));
+  }
+
+  async function refresh() {
+    clearTimeout(timer);
+    const data = await api('GET', `${base}/documents`);
+    if (!view.alive()) return;
+    const s = data.ingest;
+    status.replaceChildren(
+      s.running ? h('div', null, t('scanning', { done: s.done, total: s.total }), ' ', user('bdi', s.current),
+        h('progress', { max: String(s.total || 1), value: String(s.done), 'aria-label': t('scanning', { done: s.done, total: s.total }) })) : '',
+      !s.running && s.last_scan ? h('div', { class: 'muted small' }, t('lastScan', { t: localTime(s.last_scan) })) : '',
+      s.error ? h('p', { class: 'late' }, t('scanError', { e: s.error })) : '');
+    docs = data.documents;
+    draw();
     const moving = s.running || data.documents.some((d) => d.status === 'pending' || d.status === 'processing');
     timer = setTimeout(() => refresh().catch((e) => toast(e.message, true)), moving ? 1200 : 8000);
   }
@@ -687,137 +697,16 @@ async function viewDocuments(view, p) {
   view.show(
     h('div', { class: 'head' }, h('h1', null, t('documents')),
       h('div', { class: 'row' },
+        h('a', { class: 'button', href: `#/p/${p.id}/setup` }, t('startFromContract')),
         btn(t('scanNow'), async () => { await api('POST', `${base}/scan`, { force: false }); await refresh(); }),
         btn(t('rereadAll'), async () => { await api('POST', `${base}/scan`, { force: true }); await refresh(); }))),
     h('p', { class: 'muted small' }, t('folder') + ': ', h('bdi', { dir: 'ltr' }, p.docs_dir)),
     external ? panel(null, h('p', null, t('externalDocs'))) : drop,
-    uploadBar, panel(null, h('p', { class: 'muted small' }, t('mainDocumentHint')), status, list), panel(t('searchDocs'), search, hits));
+    uploadBar, panel(null, h('p', { class: 'muted small' }, t('mainDocumentHint')), status, h('div', { class: 'row' }, filter, typeFilter), list), panel(t('searchDocs'), search, hits));
   const waiting = state.pendingFiles; // chosen in the new-project form
   state.pendingFiles = null;
   if (waiting && waiting.id === p.id && !external) upload(waiting.files);
   await refresh();
-}
-
-// ---------- records ----------
-
-const KINDS = ['task', 'risk', 'issue', 'assumption', 'dependency', 'decision', 'milestone', 'meeting', 'change', 'stakeholder'];
-const STATUSES = {
-  task: ['todo', 'in_progress', 'blocked', 'done', 'cancelled'], risk: ['open', 'mitigating', 'closed'], issue: ['open', 'in_progress', 'closed'],
-  assumption: ['open', 'validated', 'invalid'], dependency: ['open', 'met', 'blocked'], decision: ['proposed', 'approved', 'superseded'],
-  milestone: ['planned', 'at_risk', 'done'], meeting: ['planned', 'held', 'cancelled'], change: ['requested', 'accepted', 'rejected', 'implemented'],
-  stakeholder: ['active', 'inactive'],
-};
-const filters = { kind: 'task', status: 'open', q: '' };
-
-async function viewRecords(view, p) {
-  const list = h('div');
-  const tabs = h('div', { class: 'tabs', role: 'group', 'aria-label': t('kind') });
-  const statusBox = h('span');
-  let serial = 0;
-
-  async function refresh() {
-    const mine = ++serial;
-    const q = new URLSearchParams();
-    if (filters.kind) q.set('kind', filters.kind);
-    if (filters.status) q.set('status', filters.status);
-    if (filters.q) q.set('q', filters.q);
-    const { records } = await api('GET', `/api/projects/${p.id}/records?${q}`);
-    if (mine !== serial || !view.alive()) return;
-    const risk = filters.kind === 'risk';
-    list.replaceChildren(records.length ? table(
-      [t('title'), ...(filters.kind ? [] : [t('kind')]), t('status'), t('owner'), t('due'), t('priority'), ...(risk ? [t('score')] : [])],
-      records.map((r) => [
-        h('button', { type: 'button', class: 'link', dir: 'auto', onclick: () => recordDialog(p, r, refresh) }, r.title),
-        ...(filters.kind ? [] : [t('k_' + r.kind)]),
-        badge(r.status, statusName(r.status)), user('span', r.owner), date(r.due, !['done', 'cancelled', 'closed'].includes(r.status)),
-        r.priority ? t(r.priority) : '', ...(risk ? [num(r.probability * r.impact || '')] : []),
-      ])) : empty('nothing'));
-  }
-  const safe = () => refresh().catch((e) => toast(e.message, true));
-
-  function controls() {
-    tabs.replaceChildren(...['', ...KINDS].map((k) => h('button', { type: 'button', 'aria-pressed': String(filters.kind === k), onclick: () => {
-      filters.kind = k;
-      if (filters.status !== 'open') filters.status = '';
-      controls();
-      safe();
-    } }, k ? t('k_' + k) : t('allKinds'))));
-    const options = filters.kind ? STATUSES[filters.kind] : [];
-    statusBox.replaceChildren(select([['open', t('openOnly')], ['', t('allStatuses')], ...options.map((s) => [s, statusName(s)])], filters.status,
-      { 'aria-label': t('status'), onchange: (e) => { filters.status = e.target.value; safe(); } }));
-  }
-  let typing = 0;
-  cleanups.push(() => clearTimeout(typing));
-  const text = h('input', { type: 'search', dir: 'auto', value: filters.q, 'aria-label': t('filterText'), placeholder: t('filterText'),
-    oninput: (e) => { filters.q = e.target.value; clearTimeout(typing); typing = setTimeout(safe, 250); } });
-  controls();
-  view.show(
-    h('div', { class: 'head' }, h('h1', null, t('records')), btn(t('newRecord'), () => recordDialog(p, { kind: filters.kind || 'task' }, refresh), 'primary')),
-    tabs, h('div', { class: 'row' }, statusBox, text), panel(null, list));
-  await refresh();
-  if (view.record && view.alive()) {
-    const rec = await api('GET', `/api/projects/${p.id}/records/${view.record}`);
-    if (view.alive()) recordDialog(p, rec, refresh);
-  }
-}
-
-function recordDialog(p, record, done) {
-  const dialog = $('dialog');
-  const base = `/api/projects/${p.id}/records`;
-  const isNew = !record.id;
-  const kind = select(KINDS.map((k) => [k, t('k_' + k)]), record.kind, isNew ? {} : { disabled: true });
-  const title = h('input', { required: '', dir: 'auto', value: record.title || '', maxlength: '500' });
-  const status = h('select');
-  const owner = h('input', { dir: 'auto', value: record.owner || '' });
-  const due = h('input', { type: 'date', value: record.due || '' });
-  const priority = select([['', t('unset')], ['low', t('low')], ['medium', t('medium')], ['high', t('high')]], record.priority || '');
-  const scale = [['0', t('unset')], ...[1, 2, 3, 4, 5].map((n) => [String(n), String(n)])];
-  const probability = select(scale, record.probability || 0);
-  const impact = select(scale, record.impact || 0);
-  const body = h('textarea', { rows: '5', dir: 'auto' });
-  body.value = record.body || '';
-  const risk = h('div', { class: 'row' }, field(t('probability'), probability), field(t('impact'), impact));
-  const kindChanged = () => {
-    const options = STATUSES[kind.value];
-    status.replaceChildren(...options.map((s) => h('option', { value: s }, statusName(s))));
-    status.value = options.includes(record.status) ? record.status : options[0];
-    risk.hidden = kind.value !== 'risk';
-  };
-  kind.addEventListener('change', kindChanged);
-  kindChanged();
-
-  const submit = async () => {
-    const data = { title: title.value.trim(), status: status.value, owner: owner.value.trim(), due: due.value, priority: priority.value, body: body.value };
-    if (kind.value === 'risk') Object.assign(data, { probability: Number(probability.value), impact: Number(impact.value) });
-    if (isNew) await api('POST', base, { kind: kind.value, ...data });
-    else await api('PATCH', `${base}/${record.id}`, data);
-    dialog.close();
-    toast(t('saved'));
-    if (done) await done();
-  };
-  const remove = isNew ? null : h('button', { type: 'button', class: 'danger' }, t('delete'));
-  if (remove) {
-    let armed = false;
-    remove.addEventListener('click', () => {
-      if (!armed) { armed = true; remove.textContent = t('deleteRecordQ'); return; }
-      run(remove, async () => {
-        await api('DELETE', `${base}/${record.id}`);
-        dialog.close();
-        if (done) await done();
-      });
-    });
-  }
-  const save = h('button', { type: 'submit', class: 'primary' }, t('save'));
-  dialog.replaceChildren(h('form', { onsubmit: (e) => { e.preventDefault(); run(save, submit); } },
-    h('h2', null, t(isNew ? 'newRecord' : 'editRecord')),
-    field(t('kind'), kind), field(t('title'), title),
-    h('div', { class: 'row' }, field(t('status'), status), field(t('owner'), owner), field(t('due'), due), field(t('priority'), priority)),
-    risk, field(t('details'), body), sourceList(p.id, record.sources),
-    h('div', { class: 'row' }, save, h('button', { type: 'button', onclick: () => dialog.close() }, t('cancel')), remove)));
-  // The source panel would be hidden behind the dialog.
-  dialog.querySelectorAll('.link').forEach((b) => b.addEventListener('click', () => dialog.close()));
-  dialog.setAttribute('aria-label', t(isNew ? 'newRecord' : 'editRecord'));
-  dialog.showModal();
 }
 
 // ---------- report ----------
@@ -924,16 +813,17 @@ function appSettings() {
   const model = select(models.map((m) => [m, m]), s.model);
   const effort = select(['low', 'medium', 'high'].map((e) => [e, t(e)]), s.effort);
   const budget = h('input', { type: 'number', min: '0.05', max: '10', step: '0.05', value: String(s.max_budget_usd) });
+  const setupBudget = h('input', { type: 'number', min: '0.05', max: '10', step: '0.05', value: String(s.setup_budget_usd ?? 1) });
   const save = h('button', { type: 'submit', class: 'primary' }, t('save'));
   return panel(t('appSettings'), h('form', { onsubmit: (e) => {
     e.preventDefault();
     run(save, async () => {
-      state.settings = await api('PUT', '/api/settings', { language: lang.value, model: model.value, effort: effort.value, max_budget_usd: Number(budget.value) });
+      state.settings = await api('PUT', '/api/settings', { language: lang.value, model: model.value, effort: effort.value, max_budget_usd: Number(budget.value), setup_budget_usd: Number(setupBudget.value) });
       applyLanguage();
       toast(t('saved'));
       await render();
     });
-  } }, field(t('language'), lang), field(t('model'), model), field(t('effort'), effort), field(t('budget'), budget), save));
+  } }, field(t('language'), lang), field(t('model'), model), field(t('effort'), effort), field(t('budget'), budget), field(t('setupBudget'), setupBudget), save));
 }
 
 async function usagePanel() {
@@ -969,17 +859,37 @@ function projectSettings(p) {
   desc.value = p.description;
   const status = select([['active', t('s_active_p')], ['on_hold', t('s_on_hold')], ['done', t('s_done')]], p.status);
   const archived = h('input', { type: 'checkbox', checked: p.archived });
+  const party = h('input', { dir: 'auto', value: p.our_party || '' });
+  const currency = h('input', { dir: 'ltr', value: p.currency || '', maxlength: '10' });
+  const weekend = [0, 1, 2, 3, 4, 5, 6].map((n) => h('input', { type: 'checkbox', checked: (p.weekend || [5, 6]).includes(n) }));
+  const holidays = h('textarea', { rows: '3', dir: 'ltr', placeholder: '2027-01-07' });
+  holidays.value = (p.holidays || []).join('\n');
   const save = h('button', { type: 'submit', class: 'primary' }, t('save'));
+  const movesBox = h('div', { role: 'alert' });
   const general = panel(t('projectSettings'), h('form', { onsubmit: (e) => {
     e.preventDefault();
     run(save, async () => {
-      await api('PATCH', base, { name: name.value, description: desc.value, status: status.value, archived: archived.checked });
-      toast(t('saved'));
-      await render();
+      movesBox.replaceChildren();
+      const body = { name: name.value, description: desc.value, status: status.value, archived: archived.checked,
+        our_party: party.value.trim(), currency: currency.value.trim(), weekend: weekend.map((x, n) => (x.checked ? n : -1)).filter((n) => n >= 0),
+        holidays: holidays.value.split(/[\s,;]+/).filter(Boolean) };
+      const done = async (token) => {
+        await api('PATCH', base, token ? { ...body, calendar_token: token } : body);
+        toast(t('saved'));
+        await render();
+      };
+      // A new weekend or holiday moves dates: show them before saving.
+      const preview = await api('POST', `${base}/calendar/preview`, { weekend: body.weekend, holidays: body.holidays });
+      if (!preview.moves?.length) return done();
+      movesBox.replaceChildren(h('div', { class: 'excerpt' }, h('strong', null, t('datesWillMove', { n: preview.moves.length })),
+        movesList(preview.moves), btn(t('confirmMoves'), () => done(preview.token), 'primary')));
     });
   } }, field(t('name'), name), field(t('description'), desc), field(t('projectStatus'), status),
+  field(t('ourParty'), party), field(t('currency'), currency),
+  h('fieldset', { class: 'row' }, h('legend', null, t('weekend')), weekend.map((x, n) => h('label', { class: 'check' }, x, t('wd' + n)))),
+  field(t('holidays'), holidays, h('small', { class: 'muted' }, t('holidaysHint'))),
   h('label', { class: 'check' }, archived, t('archived')),
-  h('p', { class: 'muted small' }, t('folder') + ': ', h('bdi', { dir: 'ltr' }, p.root_dir)), save));
+  h('p', { class: 'muted small' }, t('folder') + ': ', h('bdi', { dir: 'ltr' }, p.root_dir)), movesBox, save));
 
   const remoteOut = h('div', { role: 'status' });
   const phone = panel(t('phone'), h('p', null, t('phoneHint')), btn(t('startRemote'), async () => {
@@ -1048,7 +958,7 @@ async function viewNew(view) {
           const p = await api('POST', '/api/projects', { name: name.value, description: desc.value, docs_dir: docs.value, root_dir: root.value });
           await loadProjects();
           if (files.files && files.files.length && !docs.value) state.pendingFiles = { id: p.id, files: files.files };
-          location.hash = `#/p/${p.id}/documents`;
+          location.hash = `#/p/${p.id}/setup`;
         });
       } }, field(`${t('name')} (${t('required')})`, name), field(t('description'), desc), field(t('addFiles'), files, h('small', { class: 'muted' }, t('addFilesHint'))),
       field(t('docsFolder'), pick(docs), hint('docsPathHint', state.settings.docs_example)),

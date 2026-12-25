@@ -335,12 +335,12 @@ func TestProjectsAndSettings(t *testing.T) {
 
 	var st settings
 	e.want(200, "GET", "/api/settings", "", &st)
-	if st != (settings{"on", "sonnet", "low", 0.5, "en", 0, filepath.Join(e.dir, "example-project"), filepath.Join(e.srv.UserHome, "Documents", "Project files")}) {
+	if st != (settings{1.00, "on", "sonnet", "low", 0.5, "en", 0, filepath.Join(e.dir, "example-project"), filepath.Join(e.srv.UserHome, "Documents", "Project files")}) {
 		t.Errorf("defaults: %+v", st)
 	}
 	n := e.ing.count()
 	e.want(200, "PUT", "/api/settings", fmt.Sprintf(`{"language":"ar","focused_project":%d,"model":"haiku","effort":"medium","max_budget_usd":1.25}`, p.ID), &st)
-	if st != (settings{"on", "haiku", "medium", 1.25, "ar", p.ID, filepath.Join(e.dir, "example-project"), filepath.Join(e.srv.UserHome, "Documents", "Project files")}) || e.ing.count() != n+1 {
+	if st != (settings{1.00, "on", "haiku", "medium", 1.25, "ar", p.ID, filepath.Join(e.dir, "example-project"), filepath.Join(e.srv.UserHome, "Documents", "Project files")}) || e.ing.count() != n+1 {
 		t.Errorf("saved: %+v", st)
 	}
 	for _, body := range []string{`{"language":"fr"}`, `{"effort":"max"}`, `{"max_budget_usd":0}`, `{"max_budget_usd":100}`, `{"model":"a b"}`, `{"claude_path":"/x"}`} {

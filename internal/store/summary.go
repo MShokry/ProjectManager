@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"projectmanager/internal/core"
+	"projectmanager/internal/insight"
 )
 
 func (d *DB) Summaries(ctx context.Context, today string) ([]core.ProjectSummary, error) {
@@ -19,35 +20,51 @@ func (d *DB) Summaries(ctx context.Context, today string) ([]core.ProjectSummary
 	}
 	out := make([]core.ProjectSummary, 0, len(projects))
 	for _, p := range projects {
-		s := core.ProjectSummary{Project: p, Health: "green"}
-		var overdueTasks, overdueMilestones, blockedTasks, atRisk int
-		row := d.db.QueryRowContext(ctx, `WITH open AS (SELECT * FROM records WHERE project_id=?1 AND NOT (`+closedSQL+`)),
-		  next AS (SELECT title,due FROM open WHERE kind='milestone' AND due!='' ORDER BY due,id LIMIT 1)
-		  SELECT (SELECT count(*) FROM documents WHERE project_id=?1 AND status NOT IN ('missing','excluded')),
-		    (SELECT count(*) FROM proposals WHERE project_id=?1 AND status='pending'),
-		    count(*) FILTER (WHERE kind='task'),
-		    count(*) FILTER (WHERE kind='task' AND due!='' AND due<?2),
-		    count(*) FILTER (WHERE kind='milestone' AND due!='' AND due<?2),
-		    count(*) FILTER (WHERE kind IN ('task','milestone') AND due BETWEEN ?2 AND ?3),
-		    count(*) FILTER (WHERE status='blocked'),
-		    count(*) FILTER (WHERE kind='task' AND status='blocked'),
-		    count(*) FILTER (WHERE kind='risk' AND probability*impact>=12),
-		    count(*) FILTER (WHERE kind='issue'),
-		    count(*) FILTER (WHERE kind='milestone' AND status='at_risk'),
-		    coalesce((SELECT title FROM next),''), coalesce((SELECT due FROM next),'')
-		    FROM open`, p.ID, today, soon)
-		if err := row.Scan(&s.Documents, &s.Pending, &s.OpenTasks, &overdueTasks, &overdueMilestones, &s.DueSoon, &s.Blocked, &blockedTasks,
-			&s.HighRisks, &s.OpenIssues, &atRisk, &s.NextTitle, &s.NextDue); err != nil {
+		s := core.ProjectSummary{Project: p}
+		if err := d.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM documents WHERE project_id=?1 AND status NOT IN ('missing','excluded')),
+			(SELECT count(*) FROM proposals WHERE project_id=?1 AND status='pending')`, p.ID).Scan(&s.Documents, &s.Pending); err != nil {
 			return nil, err
 		}
-		s.OverdueTasks = overdueTasks
-		s.Overdue = overdueTasks + overdueMilestones
-		switch {
-		case overdueMilestones > 0 || overdueTasks >= 3 || s.HighRisks > 0 && blockedTasks > 0:
-			s.Health = "red"
-		case s.Overdue > 0 || s.Blocked > 0 || atRisk > 0 || s.HighRisks > 0:
-			s.Health = "amber"
+		records, err := d.VaultRecords(ctx, p.ID)
+		if err != nil {
+			return nil, err
 		}
+		dates := insight.Dates(records)
+		for _, r := range records {
+			if core.IsClosed(r.Kind, r.Status) {
+				continue
+			}
+			due, expected := dates(r)
+			dated := r.Kind == "task" || r.Kind == "milestone" || r.Kind == "obligation" || r.Kind == "payment" || r.Kind == "deliverable"
+			if dated && due != "" {
+				if due < today {
+					if !expected {
+						s.Overdue++
+					}
+					if r.Kind == "task" {
+						s.OverdueTasks++
+					}
+				} else if due <= soon {
+					s.DueSoon++
+				}
+			}
+			switch r.Kind {
+			case "task":
+				s.OpenTasks++
+			case "issue":
+				s.OpenIssues++
+			case "risk":
+				if r.Probability*r.Impact >= insight.HighRisk {
+					s.HighRisks++
+				}
+			}
+			if r.Status == "blocked" {
+				s.Blocked++
+			}
+		}
+		s.Health, s.Reasons = insight.Health(records, today)
+		next := insight.NextMilestone(records, today)
+		s.NextTitle, s.NextDue = next.Title, insight.Date(next)
 		out = append(out, s)
 	}
 	return out, nil

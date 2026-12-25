@@ -138,7 +138,7 @@ func TestSyncLinksEditsRemovalAndWindowsNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err = v.Sync(ctx, p.ID)
-	if err != nil || !slices.Contains(res.Kept, editPath) || res.Removed != 2 {
+	if err != nil || !slices.Contains(res.Kept, editPath) || res.Removed != 3 { // أحمد is only a mail contact once his task is gone
 		t.Fatalf("removals: %#v %v", res, err)
 	}
 	if current, err := os.ReadFile(path); err != nil || string(current) != string(data) {
@@ -232,5 +232,31 @@ func TestSyncLongUnicodeFilename(t *testing.T) {
 	data, err := os.ReadFile(path)
 	if err != nil || !strings.Contains(string(data), title) {
 		t.Fatalf("%s: %v", path, err)
+	}
+}
+
+func TestCompanyRolesAreNotPeople(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p, err := db.CreateProject(ctx, core.Project{Name: "Roles", Slug: "roles", RootDir: filepath.Join(t.TempDir(), "project")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := "task"
+	for _, owner := range []string{"Client", "Contractor", "المقاول", "Salma Adel"} {
+		if _, err := db.CreateRecord(ctx, p.ID, core.RecordPatch{Kind: &task, Title: &owner, Owner: &owner}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := New(db).Sync(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	people, err := os.ReadDir(filepath.Join(p.RootDir, "vault", "People"))
+	if err != nil || len(people) != 1 || people[0].Name() != "Salma Adel.md" {
+		t.Fatal(people, err)
 	}
 }

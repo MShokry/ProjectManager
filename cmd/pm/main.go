@@ -236,6 +236,9 @@ func serve(ctx context.Context, home string, args []string, out io.Writer) error
 		return err
 	}
 
+	if err := db.RecoverSetupRuns(ctx); err != nil {
+		return err
+	}
 	if err := db.AbortRunningTurns(ctx); err != nil {
 		log.Printf("close interrupted turns: %v", err)
 	}
@@ -444,10 +447,12 @@ func runMCP(ctx context.Context, home string, args []string, in io.Reader, out i
 	project := f.Int64("project", 0, "project id")
 	portfolio := f.Bool("portfolio", false, "all projects, read only")
 	surface := f.String("surface", "", "rc for Remote Control")
+	setupID := f.Int64("setup", 0, "setup run id")
+	batch := f.Int("batch", 0, "setup batch number")
 	if err := f.Parse(args); err != nil {
 		return err
 	}
-	if (*project > 0) == *portfolio || *surface != "" && (*surface != "rc" || *portfolio) {
+	if (*project > 0) == *portfolio || *surface != "" && (*surface != "rc" || *portfolio) || (*setupID != 0 || *batch != 0) && (*project <= 0 || *surface != "" || *setupID <= 0 || *batch < 1 || *batch > 4 || os.Getenv("PM_SESSION_ID") == "") {
 		return errors.New("usage: pm mcp (--project N [--surface rc] | --portfolio)")
 	}
 	db, err := openStore(ctx, home)
@@ -462,7 +467,7 @@ func runMCP(ctx context.Context, home string, args []string, in io.Reader, out i
 	}
 	done := make(chan error, 1)
 	go func() {
-		err := mcpserver.Serve(ctx, mcpserver.Config{Store: db, ProjectID: *project, Portfolio: *portfolio, RC: *surface == "rc",
+		err := mcpserver.Serve(ctx, mcpserver.Config{Store: db, ProjectID: *project, Portfolio: *portfolio, RC: *surface == "rc", SetupID: *setupID, SetupBatch: *batch,
 			SessionID: os.Getenv("PM_SESSION_ID"), TurnID: os.Getenv("PM_TURN_ID"), Version: version}, in, out)
 		done <- errors.Join(err, db.Close())
 	}()

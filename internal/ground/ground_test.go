@@ -134,3 +134,35 @@ func TestCheck(t *testing.T) {
 		t.Errorf("ref from another session accepted: %s", res.Status)
 	}
 }
+
+func TestBoldLinesAreHeadings(t *testing.T) {
+	store := fakestore.New()
+	project, err := store.CreateProject(context.Background(), core.Project{Name: "P", Slug: "p", RootDir: "/p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := store.AddChunk(project.ID, "Plan", "p. 1", "The review is planned.")
+	ref := fmt.Sprintf("c:%d", chunk)
+	if err := store.LogRetrievals(context.Background(), []core.Retrieval{{SessionID: "s", ProjectID: project.ID, Ref: ref, Text: "The review is planned."}}); err != nil {
+		t.Fatal(err)
+	}
+	line := "- The review is planned [" + ref + "]."
+	raw := "**Raise**\n" + line + "\n\n**Decisions to get**\n" + line + "\n\n**What could hurt you:**\n" + line + "\n\n**Before the meeting**\n" + line + "\n\n**Empty part**"
+	res, err := Check(context.Background(), store, "s", []int64{project.ID}, false, false, "", raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"**Raise**", "**Decisions to get**", "**What could hurt you:**", "**Before the meeting**"} {
+		if !strings.Contains(res.Answer, want) {
+			t.Error("lost", want)
+		}
+	}
+	if res.Removed != 0 || strings.Contains(res.Answer, "Empty part") || res.Status != Grounded {
+		t.Fatalf("%s removed %d:\n%s", res.Status, res.Removed, res.Answer)
+	}
+	// A bold statement with a number is still a statement and needs a source.
+	res, err = Check(context.Background(), store, "s", []int64{project.ID}, false, false, "", "**Pay 500 now**\n"+line)
+	if err != nil || res.Removed != 1 {
+		t.Fatal(res, err)
+	}
+}

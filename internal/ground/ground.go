@@ -37,13 +37,15 @@ type Result struct {
 
 var (
 	// A bracket group holding one or more refs, such as [c:1] or [c:1, r:2].
-	refGroup = regexp.MustCompile(`\[\s*[crp]:\d+(?:\s*[,;،]\s*[crp]:\d+)*\s*\]`)
-	oneRef   = regexp.MustCompile(`[crp]:\d+`)
+	refGroup = regexp.MustCompile(`\[\s*(?:[crpk]:\d+|k:today)(?:\s*[,;،]\s*(?:[crpk]:\d+|k:today))*\s*\]`)
+	oneRef   = regexp.MustCompile(`(?:[crpk]:\d+|k:today)`)
 	// Bare numbers in brackets would look like our citation numbers.
 	fakeCite = regexp.MustCompile(`\[\s*[0-9٠-٩]+\s*\]`)
 	listItem = regexp.MustCompile(`^\s*(?:[-*+•]|[0-9٠-٩]{1,3}[.)])\s+`)
 	tableSep = regexp.MustCompile(`^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$`)
 	heading  = regexp.MustCompile(`^\s{0,3}(#{1,6})\s`)
+	// A line that is only bold text is a heading too.
+	boldLine = regexp.MustCompile(`^\s{0,3}\*\*[^*\n]+\*\*[:：]?\s*$`)
 	spaces   = regexp.MustCompile(`[ \t]{2,}`)
 	before   = regexp.MustCompile(`[ \t]+([.,;:!?،؛؟])`)
 )
@@ -141,12 +143,25 @@ func Check(ctx context.Context, s core.Store, sessionID string, projectIDs []int
 				if isNotice(b.raw, proposed) {
 					b.kind, b.keep = notice, true
 				}
-			case head, intro, tHead:
+			case head, intro:
 				b.keep = b.keep || !hasDigits(b.raw) && len(words.FindAllString(b.raw, 9)) <= 8
+			case tHead:
+				// Column names need no source; prune drops a table left without rows.
+				b.keep = true
 			}
 		}
 		if !b.keep {
 			res.Removed++
+		}
+	}
+	// A short "No." or "Probably not." stands on the sentence that explains it.
+	for i, b := range blocks {
+		if b.keep || b.kind != text || b.table || i > 0 && blocks[i-1].group == b.group || i+1 == len(blocks) {
+			continue
+		}
+		if next := blocks[i+1]; next.group == b.group && next.keep && len(next.refs) > 0 && verdict(b.raw) {
+			b.keep = true
+			res.Removed--
 		}
 	}
 	prune(blocks)
@@ -155,6 +170,16 @@ func Check(ctx context.Context, s core.Store, sessionID string, projectIDs []int
 	nums := map[string]int{}
 	flagged := false
 	var out []string
+	// A number computed by calc earlier in the session is checked already. The
+	// question is not evidence: a wrong figure in it must still be marked.
+	everything, results := "", ""
+	for ref, shown := range retrieved {
+		everything += shown + "\n"
+		if strings.HasPrefix(ref, "k:") {
+			result, _, _ := strings.Cut(shown, "\nInputs:")
+			results += result + "\n"
+		}
+	}
 	content := 0
 	prevIdx := -1
 	var prefix string
@@ -179,8 +204,11 @@ func Check(ctx context.Context, s core.Store, sessionID string, projectIDs []int
 				shown := make([]string, len(b.refs))
 				for j, ref := range b.refs {
 					shown[j] = retrieved[ref]
+					if strings.HasPrefix(ref, "k:") {
+						shown[j], _, _ = strings.Cut(shown[j], "\nInputs:")
+					}
 				}
-				if !numbersSupported(b.raw, strings.Join(shown, "\n")) {
+				if !numbersSupported(knownCodes(b.raw, everything), strings.Join(shown, "\n")+"\n"+results) {
 					flagged, warning = true, WarnNumber
 				}
 			}
@@ -234,8 +262,82 @@ func Check(ctx context.Context, s core.Store, sessionID string, projectIDs []int
 	default:
 		res.Status = Grounded
 	}
-	res.Answer = strings.Join(out, "\n")
+	res.Answer = balanceBold(strings.Join(out, "\n"))
 	return res, nil
+}
+
+var verdictStart = map[string]bool{"yes": true, "no": true, "not": true, "probably": true, "partly": true, "apparently": true,
+	"likely": true, "unlikely": true, "نعم": true, "لا": true, "ليس": true, "ايوه": true, "غالبا": true, "جزييا": true, "جزئيا": true, "مش": true, "لسه": true}
+
+// arabicSpelling removes the marks and letter variants that do not change a word.
+var arabicSpelling = strings.NewReplacer("\u064b", "", "\u064c", "", "\u064d", "", "\u064e", "", "\u064f", "", "\u0650", "",
+	"\u0651", "", "\u0652", "", "أ", "ا", "إ", "ا", "آ", "ا", "ة", "ه")
+
+// verdict reports a short yes-or-no opening that states nothing by itself: at
+// most 8 words in parts of at most 3, with no number, ref or name.
+func verdict(sentence string) bool {
+	s := strings.TrimSpace(strings.Trim(plain(sentence), "*_.!?؟۔ "))
+	if hasDigits(s) || strings.ContainsAny(s, "[]|") {
+		return false
+	}
+	total := 0
+	for i, part := range strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune(",;:،؛.—–()", r) }) {
+		fields := strings.Fields(strings.Trim(part, "*_ "))
+		if len(fields) > 3 {
+			return false
+		}
+		for j, w := range fields {
+			w = strings.Trim(w, "*_\"'“”")
+			first, _ := utf8.DecodeRuneInString(w)
+			switch {
+			case i == 0 && j == 0:
+				if !verdictStart[arabicSpelling.Replace(strings.ToLower(w))] {
+					return false
+				}
+			case unicode.IsUpper(first) && !verdictStart[strings.ToLower(w)]:
+				return false // a name
+			}
+		}
+		total += len(fields)
+	}
+	return total > 0 && total <= 8
+}
+
+// balanceBold removes the bold marks whose pair was removed with its sentence.
+func balanceBold(answer string) string {
+	var out []string
+	for _, line := range strings.Split(answer, "\n") {
+		var open, lone []int
+		for i := 0; i+1 < len(line); i++ {
+			if line[i] != '*' || line[i+1] != '*' {
+				continue
+			}
+			before, after := i > 0 && line[i-1] != ' ', i+2 < len(line) && line[i+2] != ' '
+			switch {
+			case before && len(open) > 0:
+				open = open[:len(open)-1]
+			case after:
+				open = append(open, i)
+			default:
+				lone = append(lone, i)
+			}
+			i++
+		}
+		lone = append(lone, open...)
+		if len(lone) == 0 {
+			out = append(out, line)
+			continue
+		}
+		slices.Sort(lone)
+		for i := len(lone) - 1; i >= 0; i-- {
+			line = line[:lone[i]] + line[lone[i]+2:]
+		}
+		line = strings.TrimRight(line, " \t")
+		if strings.TrimSpace(listItem.ReplaceAllString(line+" ", "")) != "" {
+			out = append(out, line)
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 // prune drops headings, intros and table headers with nothing left under them.
@@ -346,6 +448,17 @@ func split(raw string) []*block {
 			finish()
 			open = nil
 			add(&block{kind: head, level: len(heading.FindStringSubmatch(line)[1]), raw: line})
+		case boldLine.MatchString(line) && !hasDigits(line) && len(words.FindAllString(line, 9)) <= 8 && statement(line):
+			// A claim set in bold needs its own source, so it stands alone:
+			// it may not borrow the reference of the line below it.
+			finish()
+			open = nil
+			add(&block{kind: text, raw: line})
+		case boldLine.MatchString(line) && !hasDigits(line) && len(words.FindAllString(line, 9)) <= 8:
+			finish()
+			open = nil
+			// Below every Markdown level: it ends at the next heading of any kind.
+			add(&block{kind: head, level: 7, raw: line})
 		case isRow:
 			finish()
 			open = nil
@@ -381,6 +494,19 @@ func split(raw string) []*block {
 	return out
 }
 
+// A full stop, an auxiliary verb, or "accepted" and the like after a subject
+// make a short bold line a statement and not a heading.
+var claimWords = regexp.MustCompile(`(?i)\b(?:is|are|was|were|has|have|had|will|been)\b|\S\s+(?:accepted|approved|rejected|agreed|confirmed|paid)\b|(?:^|\s)(?:تم|تمت|قد|سوف|لن|لم|وافق|وافقت|رفض|رفضت)(?:\s|$)`)
+
+func statement(line string) bool {
+	t := strings.TrimSpace(strings.TrimRight(plain(line), ":："))
+	t = strings.TrimSpace(strings.Trim(t, "*_"))
+	if strings.HasSuffix(t, "?") || strings.HasSuffix(t, "؟") {
+		return false
+	}
+	return strings.HasSuffix(t, ".") || strings.Contains(t, ". ") || claimWords.MatchString(t)
+}
+
 func plain(line string) string {
 	return strings.TrimSpace(strings.Trim(listItem.ReplaceAllString(line, ""), "*_ "))
 }
@@ -407,6 +533,7 @@ var (
 	urlToken             = regexp.MustCompile(`(?i)(?:(?:[a-z][a-z0-9+.-]*://|www\.)[^\s<>"|\[\]]+|(?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|io|co|eg)(?:/[^\s<>"|\[\]]*)?)`)
 	titlePrefix          = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:mr|mrs|ms|dr|prof|sr)\.$`)
 	inlineAbbreviation   = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:etc|e\.g|i\.e|vs|a\.m|p\.m)\.$`)
+	moneyAbbreviation    = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:excl|incl|approx)\.$`)
 	numberedAbbreviation = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:no|fig|p|pp)\.$`)
 	initial              = regexp.MustCompile(`(?:^|[^\p{L}])([A-Z])\.$`)
 	nextInitial          = regexp.MustCompile(`^[A-Z]\.`)
@@ -435,6 +562,8 @@ func abbreviationContinues(prefix, suffix string) bool {
 	rest := strings.TrimLeft(suffix, " \t")
 	next, _ := utf8.DecodeRuneInString(rest)
 	switch {
+	case moneyAbbreviation.MatchString(prefix) && (unicode.IsDigit(next) || unicode.IsUpper(next) && !sentenceStarter.MatchString(rest)):
+		return true
 	case unicode.IsDigit(next):
 		return numberedAbbreviation.MatchString(prefix)
 	case unicode.IsLower(next):
@@ -512,7 +641,10 @@ func sentences(b *block) []*block {
 		}
 		// Consume repeated terminators, closing quotes and any immediately
 		// following reference groups before moving on to the next sentence.
-		end += len(raw[end:]) - len(strings.TrimLeft(raw[end:], ".!?؟۔"+sentenceClosers))
+		// After a line break, "**" opens the next line's sentence.
+		if r != '\n' {
+			end += len(raw[end:]) - len(strings.TrimLeft(raw[end:], ".!?؟۔"+sentenceClosers))
+		}
 		for {
 			rest := strings.TrimLeftFunc(raw[end:], unicode.IsSpace)
 			m := leadingRef.FindStringIndex(rest)
@@ -537,6 +669,17 @@ func sentences(b *block) []*block {
 // source no longer exists or belongs elsewhere.
 func find(ctx context.Context, s core.Store, projectIDs []int64, ref, shown string) (*core.Citation, error) {
 	typ, num, _ := strings.Cut(ref, ":")
+	if typ == "k" && shown != "" {
+		c := &core.Citation{Ref: ref, Title: "Calculation", Locator: "calculation", Text: shown}
+		if len(projectIDs) == 1 {
+			c.ProjectID = projectIDs[0]
+		}
+		if num == "today" {
+			c.Title = "Today"
+			c.Locator = "date"
+		}
+		return c, nil
+	}
 	id, err := strconv.ParseInt(num, 10, 64)
 	if err != nil {
 		return nil, nil
@@ -680,6 +823,22 @@ func trimZeros(s string) string {
 		return t
 	}
 	return "0"
+}
+
+// codeName is an identifier such as CR-03, R-02, INV-0016 or P1.
+var codeName = regexp.MustCompile(`\b[A-Z]{1,5}-?\d{1,6}(?:-\d{1,6})*\b`)
+
+// knownCodes removes identifiers that a source of this session contains: the
+// digits in a name are not a figure. An unknown code stays and is checked.
+func knownCodes(statement, shown string) string {
+	return codeName.ReplaceAllStringFunc(statement, func(code string) string {
+		for _, found := range codeName.FindAllString(shown, -1) {
+			if found == code {
+				return " "
+			}
+		}
+		return code
+	})
 }
 
 // numbersSupported reports whether every number of the statement is in source.

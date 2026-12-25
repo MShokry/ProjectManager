@@ -1,0 +1,39 @@
+kind,item,date,clause,how or note
+party,Client: Al Noor Health Company,,intro,
+party,Contractor: Delta Integrated Projects,,intro,
+term,"Contract Price EGP 18,400,000, fixed, without VAT",,5.1,
+term,"Damages EGP 92,000 per full week after the Completion Date",,12.1,
+term,"Damages limit 8% = EGP 1,472,000",,12.2 + Amendment 1,was 10%
+term,Payment within 30 days after receipt of an approved invoice,,6.7 + Amendment 1,was 45 days; invoices from 15 Nov 2026
+term,Warranty 12 months; critical defect repair starts within 48 hours,,13.3,
+term,Notices: courier to Dr. Hala Mostafa with e-mail copy,,"15.1, 15.2",
+term,"Extension of time: only Client delay, signed Variation Order, force majeure",,"11.1, 11.3",
+term,"Excluded: medical equipment, loose furniture, licences, unlisted interfaces",,2.3,
+milestone,Contract signature,2026-09-06,intro,fixed date; done
+milestone,Advance Payment received,2026-09-10,"minutes 27 Sep, item 1",actual date; done
+milestone,Commencement Date,2026-09-24,1.1,advance received + 14 days; confirmed in minutes
+milestone,Design package submitted (D1),2026-10-24,4.1,commencement + 30 days
+milestone,Go-Live (D3),2027-02-21,4.2,commencement + 150 days
+milestone,Practical Completion,2027-03-23,4.3,commencement + 180 days; damages apply
+milestone,End of Warranty Period,2028-03-23,13.3,completion + 12 months; provisional
+payment,"Advance EGP 3,680,000",2026-09-16,6.1,signature + 10 days; paid 2026-09-10
+payment,"P1 EGP 2,760,000",2026-12-18,6.2,invoice received 2026-11-18 + 30 days
+payment,"P2 EGP 4,600,000",,6.3,waiting for: MEP rough-in certified
+payment,"P3 EGP 3,680,000",,6.4,waiting for: Go-Live and invoice
+payment,"P4 EGP 2,760,000",,6.5,waiting for: Practical Completion and invoice
+payment,"Retention EGP 920,000",,6.6,waiting for: end of Warranty Period
+obligation us,Performance bond 10%,2026-09-21,7.1,signature + 15 days; met 2026-09-20
+obligation us,Performance bond stays valid,2027-04-22,7.1,completion + 30 days; provisional
+obligation us,All-risk insurance,2026-09-27,7.2,signature + 21 days; met 2026-09-20
+obligation us,"Progress report, monthly on the 5th",2027-01-05,10.1,recurring
+obligation us,Request inspection,2027-03-09,13.1,"completion - 10 Business Days, before holidays"
+obligation us,Price and time effect of a variation,,9.1,7 days after each request
+obligation us,"Notice of each delay event, else the right is lost",,11.2,14 days after each event
+obligation us,Key personnel change,,14.1,30 days before; needs approval
+obligation them,Site access,2026-09-16,8.1,signature + 10 days; no document confirms it
+obligation them,Comment on submissions,,8.2,10 Business Days after each
+obligation them,Complete patient data,2026-12-23,8.3,Go-Live - 60 days
+obligation them,Certificate or defect list,,13.2,7 Business Days after inspection
+assumption,Main power 400 kVA available before testing,,17.1,
+assumption,"At most 60,000 patient records",,17.2,"minutes of 20 Dec say about 85,000"
+deliverable,"D1 to D6, six separate items",,3.1,

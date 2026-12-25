@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"projectmanager/internal/clock"
 	"strings"
 
 	"projectmanager/internal/core"
@@ -52,6 +54,10 @@ func startSession(ctx context.Context, tx *sql.Tx, s core.Session) error {
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO sessions(id,scope,model,prompt_version,turns,context_tokens,cost_total,created_at,history_id)
 			VALUES(?,?,?,?,?,?,?,?,?)`, s.ID, s.Scope, s.Model, s.PromptVersion, s.Turns, s.ContextTokens, s.CostTotal, s.CreatedAt, s.HistoryID)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO retrievals(session_id,turn_id,project_id,ref,text,created_at) VALUES(?, '', ?, 'k:today', ?, ?)", s.ID, s.Scope, "Today = "+clock.Today(), now())
 	return err
 }
 
@@ -177,7 +183,24 @@ func (d *DB) Retrieved(ctx context.Context, sessionID string) (map[string]string
 	}
 	result := make(map[string]string, len(texts))
 	for ref, parts := range texts {
+		if ref == "k:today" {
+			// A session can live for days: only the newest date is today.
+			parts = parts[len(parts)-1:]
+		}
 		result[ref] = strings.Join(parts, "\n")
 	}
 	return result, rows.Err()
+}
+
+func (d *DB) SaveCalculation(ctx context.Context, r core.Retrieval) (ref string, err error) {
+	err = d.write(ctx, func(tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(CAST(substr(ref,3) AS INTEGER)),0)+1 FROM retrievals WHERE session_id=? AND ref GLOB 'k:[0-9]*'`, r.SessionID).Scan(&n); err != nil {
+			return err
+		}
+		ref = fmt.Sprintf("k:%d", n)
+		_, err := tx.ExecContext(ctx, "INSERT INTO retrievals(session_id,turn_id,project_id,ref,text,created_at) VALUES(?,?,?,?,?,?)", r.SessionID, r.TurnID, r.ProjectID, ref, r.Text, now())
+		return err
+	})
+	return
 }

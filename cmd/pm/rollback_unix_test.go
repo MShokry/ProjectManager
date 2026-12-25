@@ -86,7 +86,7 @@ func TestRollbackRestoresCompatibleBackup(t *testing.T) {
 	for _, check := range []struct {
 		path, value string
 		version     int
-	}{{dbPath, "before update", 1}, {copies[0], "after update", 2}} {
+	}{{dbPath, "before update", 1}, {copies[0], "after update", store.SchemaVersion}} {
 		if got, err := store.InspectSchema(ctx, check.path); err != nil || got != check.version {
 			t.Fatal(got, err)
 		}

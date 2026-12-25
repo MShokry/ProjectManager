@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/mail"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -148,6 +147,7 @@ func nameID(prefix, name string) string {
 var categories = map[string]string{
 	"task": "Tasks", "risk": "Risks", "issue": "Risks", "assumption": "Risks", "dependency": "Risks",
 	"decision": "Decisions", "milestone": "Milestones", "meeting": "Meetings", "change": "Changes", "stakeholder": "People",
+	"payment": "Payments", "obligation": "Obligations", "term": "Terms", "deliverable": "Deliverables",
 }
 
 type headingsStore interface {
@@ -203,6 +203,11 @@ func (v *Vault) build(ctx context.Context, p core.Project) ([]*note, error) {
 		}
 		return n
 	}
+	// A company or a contract role is not a person.
+	roles := map[string]bool{}
+	for _, word := range []string{"client", "contractor", "subcontractor", "supplier", "consultant", "employer", "owner", "both", "either", "both parties", "العميل", "المقاول", "المالك", "الاستشاري", "المورد", "الطرفان", "الطرفين", p.OurParty} {
+		roles[textnorm.Normalize(word)] = true
+	}
 	for _, r := range records {
 		directory := categories[r.Kind]
 		if directory == "" {
@@ -210,7 +215,11 @@ func (v *Vault) build(ctx context.Context, p core.Project) ([]*note, error) {
 		}
 		id := idFor("r", r.ID)
 		fields := fmt.Sprintf("- Kind: %s\n- Status: %s", line(r.Kind), line(r.Status))
-		for _, field := range [][2]string{{"Owner", r.Owner}, {"Due", r.Due}, {"Priority", r.Priority}} {
+		due := r.Due
+		if due == "" {
+			due = r.Baseline
+		}
+		for _, field := range [][2]string{{"Owner", r.Owner}, {"Due", due}, {"Priority", r.Priority}, {"Done", r.DoneOn}, {"Clause", r.Clause}, {"Amount", strings.TrimSpace(r.Amount + " " + r.Currency)}, {"Value", strings.TrimSpace(r.Value + " " + r.Unit)}} {
 			if field[1] != "" {
 				fields += fmt.Sprintf("\n- %s: %s", field[0], line(field[1]))
 			}
@@ -223,9 +232,11 @@ func (v *Vault) build(ctx context.Context, p core.Project) ([]*note, error) {
 			fields += "\n\n" + body
 		}
 		n := add(id, notePath(directory, r.Title, " ("+id+")"), r.Title, fields)
-		n.status, n.due = r.Status, r.Due
-		connect(n, person(r.Owner))
-		if r.Kind == "stakeholder" {
+		n.status, n.due = r.Status, due
+		if !roles[textnorm.Normalize(r.Owner)] {
+			connect(n, person(r.Owner))
+		}
+		if r.Kind == "stakeholder" && !roles[textnorm.Normalize(r.Title)] {
 			connect(n, person(r.Title))
 		}
 	}
@@ -282,19 +293,6 @@ func (v *Vault) build(ctx context.Context, p core.Project) ([]*note, error) {
 		}
 		n := add(id, notePath("Documents", doc.Title, " ("+id+")"), doc.Title, b.String())
 		n.main = doc.Main
-		for _, key := range []string{"from", "to"} {
-			addresses, err := mail.ParseAddressList(meta[key])
-			if err != nil {
-				continue
-			}
-			for _, contact := range addresses {
-				name := contact.Name
-				if name == "" {
-					name = contact.Address
-				}
-				connect(n, person(name))
-			}
-		}
 	}
 	names := make([]string, 0, len(topics))
 	for key, t := range topics {

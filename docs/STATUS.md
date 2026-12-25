@@ -21,3 +21,16 @@ Known limits
 - The check proves a source was read and that numbers match, not that the wording follows from it.
 - Remote Control cannot recall text already shown on the phone.
 - The dashboard cookie is visible to other web apps running on this computer's localhost.
+
+# Version 0.3.0 (25 December 2026)
+Built from docs/REQUIREMENTS-V2.md ("Must now") after a project manager's review (docs/PM-REVIEW.md) and an independent code review (docs/V2-REVIEW.md, 20 defects, all fixed with tests).
+
+Measured
+- Contract setup, real CLI, invented 12,000 character contract with amendment and minutes, three runs: no wrong date or amount found; 0.30 to 0.51 USD, about 2 to 3 minutes. A long contract has not been measured.
+- 29 manager's questions, scored blind (testdata/pmcase/results): 0.2.0 = 44 of 58, 0.3.0 = 55 of 58, no zero; preferred 2 / 25 / same 2. Average 24 s and 0.072 USD, against 14 s and 0.046 USD: the cost target (at most 20% more) is missed.
+- 1,531 files: 17 of 17 right; totals over many files 10 s and 0.03 USD (were 39 s and 0.13 USD).
+- Upgrade: real databases of the first builds (schema 1) and of 0.2.0 (schema 2) open with the same content; a dated copy is kept beside the database.
+
+Not done
+- Windows, a real phone, a real signed update from GitHub, PDF contracts of many pages, bad scans.
+- "Next" in REQUIREMENTS-V2.md: amendment review, import of schedule, risk and budget files, meeting brief, client report, trend and cost charts.

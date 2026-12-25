@@ -80,6 +80,15 @@ fill in **Instructions for this project** (up to 2,000 characters). They are not
 source: put facts in a document or in `vault/Notes`. Answers use the language of
 the question.
 
+## Start from the contract
+
+A new project opens on "Start from the contract"; it is also in Documents. Choose the contract, its
+amendments and the kick-off minutes. The app shows the size and the cost limit before anything is sent
+to Claude, then lists dates, payments, deliverables, duties and terms for you to check and accept.
+Running it again does not add records that exist. Today, the two charts and the health colour with its
+reasons are computed from the accepted records and work without Claude. Check dates against the signed
+contract; this is not legal advice.
+
 ## Obsidian
 
 [Obsidian](https://obsidian.md) is free and optional. Once per project, choose

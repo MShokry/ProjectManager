@@ -13,6 +13,7 @@ import (
 )
 
 type settings struct {
+	SetupBudget float64 `json:"setup_budget_usd"`
 	UpdateCheck string  `json:"update_check"`
 	Model       string  `json:"model"`
 	Effort      string  `json:"effort"`
@@ -26,7 +27,7 @@ type settings struct {
 func (s *Server) settings(ctx context.Context) (settings, error) {
 	defaults := []struct{ key, def string }{
 		{"model", agent.DefaultModel}, {"effort", agent.DefaultEffort}, {"max_budget_usd", agent.DefaultBudget},
-		{"update_check", "on"}, {"language", "en"}, {"focused_project", "0"},
+		{"setup_budget_usd", "1.00"}, {"update_check", "on"}, {"language", "en"}, {"focused_project", "0"},
 	}
 	v := map[string]string{}
 	for _, d := range defaults {
@@ -43,6 +44,7 @@ func (s *Server) settings(ctx context.Context) (settings, error) {
 		RootExample: filepath.Join(s.ProjectsDir, "example-project"),
 		DocsExample: filepath.Join(s.UserHome, "Documents", "Project files")}
 	out.Budget, _ = strconv.ParseFloat(v["max_budget_usd"], 64) // only valid numbers are stored
+	out.SetupBudget, _ = strconv.ParseFloat(v["setup_budget_usd"], 64)
 	out.Focused, _ = strconv.ParseInt(v["focused_project"], 10, 64)
 	return out, nil
 }
@@ -60,6 +62,7 @@ var modelPattern = regexp.MustCompile(`^[a-z][a-z0-9.\[\]-]{0,63}$`)
 
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
+		SetupBudget *float64 `json:"setup_budget_usd"`
 		UpdateCheck *string  `json:"update_check"`
 		Model       *string  `json:"model"`
 		Effort      *string  `json:"effort"`
@@ -94,6 +97,12 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 			return invalid("the cost cap must be between 0.05 and 10 USD")
 		}
 		set["max_budget_usd"] = strconv.FormatFloat(*in.Budget, 'f', 2, 64)
+	}
+	if in.SetupBudget != nil {
+		if !(*in.SetupBudget >= 0.05 && *in.SetupBudget <= 10) {
+			return invalid("the setup cost cap must be between 0.05 and 10 USD")
+		}
+		set["setup_budget_usd"] = strconv.FormatFloat(*in.SetupBudget, 'f', 2, 64)
 	}
 	if in.Lang != nil {
 		if *in.Lang != "en" && *in.Lang != "ar" {

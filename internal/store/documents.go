@@ -4,17 +4,20 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"projectmanager/internal/docmeta"
+	"slices"
+	"strings"
 
 	"projectmanager/internal/core"
 	"projectmanager/internal/textnorm"
 )
 
-const documentCols = "id,project_id,source,rel_path,title,ext,size,status,error,warning,pages,ocr_pages,meta,indexed_at,main"
+const documentCols = "id,project_id,source,rel_path,title,ext,size,status,error,warning,pages,ocr_pages,meta,indexed_at,main,coalesce(nullif(type_override,''),type),doc_date,revision,current,type_override"
 
 func scanDocument(row scanner) (doc core.Document, err error) {
 	var meta string
 	err = missing(row.Scan(&doc.ID, &doc.ProjectID, &doc.Source, &doc.RelPath, &doc.Title, &doc.Ext,
-		&doc.Size, &doc.Status, &doc.Error, &doc.Warning, &doc.Pages, &doc.OCRPages, &meta, &doc.IndexedAt, &doc.Main))
+		&doc.Size, &doc.Status, &doc.Error, &doc.Warning, &doc.Pages, &doc.OCRPages, &meta, &doc.IndexedAt, &doc.Main, &doc.Type, &doc.DocDate, &doc.Revision, &doc.Current, &doc.TypeOverride))
 	doc.Meta = json.RawMessage(meta)
 	return
 }
@@ -57,7 +60,10 @@ func (d *DB) ExcludeDocument(ctx context.Context, projectID, id int64, excluded 
 		} else if doc.Status == "excluded" {
 			_, err = tx.ExecContext(ctx, "UPDATE documents SET status='pending', error='', warning='' WHERE id=?", id)
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		return refreshSeries(ctx, tx, projectID, doc.ID)
 	})
 }
 
@@ -112,14 +118,14 @@ func (d *DB) ReplaceFile(ctx context.Context, old, f FileState, chunks []core.Ch
 		if f.Status == "failed" {
 			// Retain the last successful version for existing chunk references.
 			// Search hides it until the file is successfully reindexed.
-			return nil
+			return refreshSeries(ctx, tx, f.ProjectID, id)
 		}
 		if old.ID != 0 {
 			if err := dropChunks(ctx, tx, id); err != nil {
 				return err
 			}
 		}
-		insert, err := tx.PrepareContext(ctx, "INSERT INTO chunks(project_id,document_id,ord,locator,heading,body) VALUES(?,?,?,?,?,?)")
+		insert, err := tx.PrepareContext(ctx, "INSERT INTO chunks(project_id,document_id,ord,locator,heading,body,clause) VALUES(?,?,?,?,?,?,?)")
 		if err != nil {
 			return err
 		}
@@ -131,7 +137,7 @@ func (d *DB) ReplaceFile(ctx context.Context, old, f FileState, chunks []core.Ch
 		defer fts.Close()
 		title := textnorm.Normalize(f.Title)
 		for ord, chunk := range chunks {
-			res, err := insert.ExecContext(ctx, f.ProjectID, id, ord, chunk.Locator, chunk.Heading, chunk.Body)
+			res, err := insert.ExecContext(ctx, f.ProjectID, id, ord, chunk.Locator, chunk.Heading, chunk.Body, chunk.Clause)
 			if err != nil {
 				return err
 			}
@@ -143,7 +149,7 @@ func (d *DB) ReplaceFile(ctx context.Context, old, f FileState, chunks []core.Ch
 				return err
 			}
 		}
-		return nil
+		return setMetadata(ctx, tx, id, f.Document, chunks)
 	})
 }
 
@@ -158,14 +164,17 @@ func (d *DB) MarkMissing(ctx context.Context, old FileState) error {
 		if err != nil || n == 0 {
 			return err
 		}
-		return dropChunks(ctx, tx, old.ID)
+		if err := dropChunks(ctx, tx, old.ID); err != nil {
+			return err
+		}
+		return refreshSeries(ctx, tx, old.ProjectID, old.ID)
 	})
 }
 
-const chunkCols = "c.id,c.project_id,c.document_id,d.title,c.ord,c.locator,c.heading,c.body,d.main"
+const chunkCols = "c.id,c.project_id,c.document_id,d.title,c.ord,c.locator,c.heading,c.body,d.main,c.clause,coalesce(nullif(d.type_override,''),d.type),d.doc_date,d.revision,d.current"
 
 func scanChunk(row scanner) (c core.Chunk, err error) {
-	err = missing(row.Scan(&c.ID, &c.ProjectID, &c.DocumentID, &c.DocTitle, &c.Ord, &c.Locator, &c.Heading, &c.Body, &c.Main))
+	err = missing(row.Scan(&c.ID, &c.ProjectID, &c.DocumentID, &c.DocTitle, &c.Ord, &c.Locator, &c.Heading, &c.Body, &c.Main, &c.Clause, &c.Type, &c.DocDate, &c.Revision, &c.Current))
 	return
 }
 
@@ -199,4 +208,83 @@ func (d *DB) DocumentHeadings(ctx context.Context, projectID int64) (map[int64][
 		out[id] = append(out[id], heading)
 	}
 	return out, rows.Err()
+}
+
+// refreshSeries marks the newest revision or date of each type in a series.
+// Documents that cannot be told apart all stay current.
+func refreshSeries(ctx context.Context, tx *sql.Tx, pid, id int64) error {
+	_, err := tx.ExecContext(ctx, `WITH ranked AS (
+ SELECT id, rank() OVER (PARTITION BY coalesce(nullif(type_override,''),type)
+  ORDER BY status IN ('ready','needs_ocr') DESC, CAST(revision AS INTEGER) DESC, doc_date DESC) AS place
+ FROM documents WHERE project_id=?1 AND series!='' AND series=(SELECT series FROM documents WHERE id=?2))
+ UPDATE documents SET current=(SELECT place=1 FROM ranked WHERE ranked.id=documents.id)
+ WHERE id IN (SELECT id FROM ranked)`, pid, id)
+	return err
+}
+
+func setMetadata(ctx context.Context, tx *sql.Tx, id int64, doc core.Document, chunks []core.Chunk) error {
+	meta, series := docmeta.Identify(doc, chunks)
+	if _, err := tx.ExecContext(ctx, "UPDATE documents SET type=?,doc_date=?,revision=?,series=? WHERE id=?", meta.Type, meta.DocDate, meta.Revision, series, id); err != nil {
+		return err
+	}
+	return refreshSeries(ctx, tx, doc.ProjectID, id)
+}
+
+func (d *DB) SetDocumentType(ctx context.Context, pid, id int64, typ string) (core.Document, error) {
+	var doc core.Document
+	if typ != "" && !slices.Contains(core.DocumentTypes, typ) {
+		return doc, invalid("unknown document type")
+	}
+	err := d.write(ctx, func(tx *sql.Tx) error {
+		if err := affected(tx.ExecContext(ctx, "UPDATE documents SET type_override=? WHERE project_id=? AND id=?", typ, pid, id)); err != nil {
+			return err
+		}
+		if err := refreshSeries(ctx, tx, pid, id); err != nil {
+			return err
+		}
+		var err error
+		doc, err = scanDocument(tx.QueryRowContext(ctx, "SELECT "+documentCols+" FROM documents WHERE project_id=? AND id=?", pid, id))
+		return err
+	})
+	return doc, err
+}
+
+func backfillDocuments(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, "SELECT "+documentCols+" FROM documents ORDER BY id")
+	docs, err := collect(rows, err, scanDocument)
+	if err != nil {
+		return err
+	}
+	for _, doc := range docs {
+		rows, err := tx.QueryContext(ctx, "SELECT "+chunkCols+" FROM chunks c JOIN documents d ON d.id=c.document_id WHERE d.id=? ORDER BY c.ord", doc.ID)
+		chunks, err := collect(rows, err, scanChunk)
+		if err != nil {
+			return err
+		}
+		// Keep the old chunk IDs and text intact. A chunk is labelled with the
+		// clause in force where it starts; later clauses are found by the quote.
+		clause := "intro"
+		for i, c := range chunks {
+			if n := docmeta.Clause(c.Heading); n != "" && (i == 0 || c.Heading != chunks[i-1].Heading) {
+				clause = n
+			}
+			first, _, _ := strings.Cut(strings.TrimSpace(c.Body), "\n")
+			if n := docmeta.Clause(first); n != "" {
+				clause = n
+			}
+			chunks[i].Clause = clause
+			if _, err := tx.ExecContext(ctx, "UPDATE chunks SET clause=? WHERE id=?", clause, c.ID); err != nil {
+				return err
+			}
+			for line := range strings.SplitSeq(c.Body, "\n") {
+				if n := docmeta.Clause(line); n != "" {
+					clause = n
+				}
+			}
+		}
+		if err = setMetadata(ctx, tx, doc.ID, doc, chunks); err != nil {
+			return err
+		}
+	}
+	return nil
 }

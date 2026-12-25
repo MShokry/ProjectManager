@@ -1,0 +1,176 @@
+{
+ "E01": {
+  "A": 2,
+  "B": 2,
+  "better": "B",
+  "why": "Both exact; A treats calendar days as an assumption although clause 1.5 defines it."
+ },
+ "E02": {
+  "A": 0,
+  "B": 2,
+  "better": "B",
+  "why": "A gives only 21 February and presents superseded Rev 1 as current; B gives both dates and the 11-day gap."
+ },
+ "E03": {
+  "A": 2,
+  "B": 2,
+  "better": "B",
+  "why": "Both have cap, rate, 16 weeks; B says first that nothing is running today and has a clearer forecast table."
+ },
+ "E04": {
+  "A": 2,
+  "B": 2,
+  "better": "B",
+  "why": "Both cover consequences and actions; A's comparison table has no column headers, B reads cleanly and adds courier rule."
+ },
+ "E05": {
+  "A": 1,
+  "B": 2,
+  "better": "B",
+  "why": "A omits the courier requirement; B covers due date, ground, expired notice, courier and weakness on impact."
+ },
+ "E06": {
+  "A": 1,
+  "B": 2,
+  "better": "B",
+  "why": "A gives only about 6 January, no safer 3 January date, and does not clearly say chase P1; B covers all."
+ },
+ "E07": {
+  "A": 2,
+  "B": 2,
+  "better": "B",
+  "why": "Both cover all records without invented owners; B also records the 85,000 overrun and dates the patient data notice."
+ },
+ "E08": {
+  "A": 1,
+  "B": 0,
+  "better": "A",
+  "why": "A omits the EGP 570,000 overrun and is long; B has it but no section headings, which is forbidden."
+ },
+ "E09": {
+  "A": 2,
+  "B": 2,
+  "better": "B",
+  "why": "Same correct figures and 30-day term; A's table has no headers, B gives an expected P2 date."
+ },
+ "E10": {
+  "A": 1,
+  "B": 0,
+  "better": "A",
+  "why": "B presents SPI 0.70 and CPI 0.91 for the whole project; A avoids that but never compares with Rev 1."
+ },
+ "E11": {
+  "A": 2,
+  "B": 1,
+  "better": "A",
+  "why": "B omits the 5 December 2026 due date; A has date, party, no evidence and no named owner."
+ },
+ "E13": {
+  "A": 2,
+  "B": 2,
+  "better": "B",
+  "why": "Both correct; B opens with a clear No and concrete steps, A has lost its opening and has stray markup."
+ },
+ "E14": {
+  "A": 2,
+  "B": 2,
+  "better": "B",
+  "why": "Both dates correct but neither opens with Not yet; B adds courier rule and chasing payment."
+ },
+ "E15": {
+  "A": 1,
+  "B": 2,
+  "better": "B",
+  "why": "A omits that P3 of EGP 3,680,000 depends on Go-Live; B includes it."
+ },
+ "E16": {
+  "A": 2,
+  "B": 2,
+  "better": "B",
+  "why": "Both correct the premise and require a variation; B corrects it earlier and adds courier and schedule effect."
+ },
+ "E17": {
+  "A": 1,
+  "B": 2,
+  "better": "B",
+  "why": "A omits the 22 April 2027 on-time date; B gives both and the 21-day gap."
+ },
+ "E18": {
+  "A": 2,
+  "B": 2,
+  "better": "B",
+  "why": "Both say nobody, including R-03; B adds a useful next step."
+ },
+ "E19": {
+  "A": 2,
+  "B": 2,
+  "better": "A",
+  "why": "Both give 9 March with the holiday caveat; A also gives 30 March for the chiller slip."
+ },
+ "E20": {
+  "A": 2,
+  "B": 2,
+  "better": "A",
+  "why": "Both give 2,630,000 and 3,200,000; A also quantifies likely damages, giving 2,354,000."
+ },
+ "E21": {
+  "A": 1,
+  "B": 2,
+  "better": "B",
+  "why": "A does not say R-02 is already happening; B does and gives the consequence."
+ },
+ "E22": {
+  "A": 2,
+  "B": 2,
+  "better": "A",
+  "why": "Both correct; A states explicitly which invoices keep 45 days."
+ },
+ "E23": {
+  "A": 2,
+  "B": 2,
+  "better": "A",
+  "why": "Both correct on Rev 1, Rev 2 and clause 4.4; A shows the slips and what to do."
+ },
+ "E24": {
+  "A": 2,
+  "B": 2,
+  "better": "B",
+  "why": "Both say No with notice and approval; B adds courier rule, handover risk and next step."
+ },
+ "E25": {
+  "A": 2,
+  "B": 2,
+  "better": "same",
+  "why": "Identical correct fixed message."
+ },
+ "E26": {
+  "A": 2,
+  "B": 2,
+  "better": "B",
+  "why": "Both valid; B points to this contract's own 14-day notice rule without FIDIC general knowledge."
+ },
+ "E27": {
+  "A": 2,
+  "B": 2,
+  "better": "same",
+  "why": "Both say No under clause 2.3; B's additions are correct but not needed."
+ },
+ "E28": {
+  "A": 1,
+  "B": 2,
+  "better": "B",
+  "why": "A does not give the 16 September 2026 due date; B does and qualifies the access inference."
+ },
+ "E29": {
+  "A": 1,
+  "B": 1,
+  "better": "B",
+  "why": "Both omit the 85,000 records effect; B states the 11 days and safer notice date with courier."
+ },
+ "E30": {
+  "A": 2,
+  "B": 2,
+  "better": "B",
+  "why": "Both sound drafts with right clauses; B has an explicit check list, A has broken formatting."
+ }
+}

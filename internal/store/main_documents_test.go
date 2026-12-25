@@ -70,7 +70,7 @@ func TestMigrateDocumentWeight(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if v, err := InspectSchema(ctx, path); err != nil || v != 2 {
+	if v, err := InspectSchema(ctx, path); err != nil || v != SchemaVersion {
 		t.Fatal(v, err)
 	}
 }

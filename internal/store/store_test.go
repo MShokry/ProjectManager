@@ -56,7 +56,7 @@ func TestOpenPragmasAndBackup(t *testing.T) {
 		defer conn.Close()
 		conns = append(conns, conn)
 		for name, want := range map[string]string{
-			"journal_mode": "wal", "foreign_keys": "1", "synchronous": "1", "cache_size": "-8000", "busy_timeout": "5000", "user_version": "2",
+			"journal_mode": "wal", "foreign_keys": "1", "synchronous": "1", "cache_size": "-8000", "busy_timeout": "5000", "user_version": "3",
 		} {
 			var got string
 			if err := conn.QueryRowContext(ctx, "PRAGMA "+name).Scan(&got); err != nil || got != want {
@@ -81,7 +81,7 @@ func TestOpenPragmasAndBackup(t *testing.T) {
 	}
 	p.Name, p.Archived = "Updated", true
 	updated, err := db.UpdateProject(ctx, p)
-	if err != nil || updated != p && (updated.Name != p.Name || !updated.Archived || updated.RootDir != p.RootDir) {
+	if err != nil || updated.Name != p.Name || !updated.Archived || updated.RootDir != p.RootDir {
 		t.Fatalf("update: %#v %v", updated, err)
 	}
 	if projects, err := db.Projects(ctx, false); err != nil || len(projects) != 0 {
@@ -237,7 +237,7 @@ func TestRecordsProposalsAndSummaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, err := db.Summaries(ctx, "2026-12-24")
-	if err != nil || len(s) != 3 || s[0].Health != "amber" || s[0].Overdue != 1 || s[1].Health != "green" || s[2].Health != "red" || s[2].HighRisks != 1 || s[2].Overdue != 1 {
+	if err != nil || len(s) != 3 || s[0].Health != "amber" || s[0].Overdue != 1 || s[1].Health != "grey" || s[2].Health != "red" || s[2].HighRisks != 1 || s[2].Overdue != 1 {
 		t.Fatalf("summaries: %#v %v", s, err)
 	}
 }
@@ -301,7 +301,7 @@ func TestSessionsTurnsAndRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reopen.Close()
-	if got, err := reopen.Retrieved(ctx, active.ID); err != nil || len(got) != 1 || got["c:7"] != "first\nsecond" {
+	if got, err := reopen.Retrieved(ctx, active.ID); err != nil || len(got) != 2 || got["k:today"] == "" || got["c:7"] != "first\nsecond" {
 		t.Fatalf("retrievals: %#v %v", got, err)
 	}
 	if err := reopen.DeleteProject(ctx, p.ID); err != nil {
@@ -553,7 +553,8 @@ func TestClosedAtAndUncappedReportSections(t *testing.T) {
 	if err != nil || rec.ClosedAt != "" {
 		t.Fatal(rec, err)
 	}
-	rec, err = db.UpdateRecord(ctx, p.ID, rec.ID, core.RecordPatch{Status: &done})
+	doneOn := "2026-12-25"
+	rec, err = db.UpdateRecord(ctx, p.ID, rec.ID, core.RecordPatch{Status: &done, DoneOn: &doneOn})
 	if err != nil || rec.ClosedAt == "" || strings.HasPrefix(rec.ClosedAt, "2026-01-01") {
 		t.Fatal(rec, err)
 	}
@@ -572,7 +573,7 @@ func TestClosedAtAndUncappedReportSections(t *testing.T) {
 		t.Fatal(err)
 	}
 	report, err := db.ReportSections(ctx, p.ID, "2026-12-25", "2026-12-19")
-	if err != nil || report.OpenTasks != 501 || len(report.Completed) != 1 || report.Completed[0].ID != rec.ID {
+	if err != nil || report.OpenTasks != 501 || len(report.Completed) != 1 || report.Completed[0].ID != rec.ID || len(report.CompletedUnknown) != 1 || report.CompletedUnknown[0].Title != "Old completion" {
 		t.Fatalf("report: %+v %v", report, err)
 	}
 }

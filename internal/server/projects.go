@@ -160,10 +160,14 @@ func checkName(name string) (string, error) {
 
 func (s *Server) createProject(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
-		RootDir     string `json:"root_dir"`
-		DocsDir     string `json:"docs_dir"`
+		Name        string   `json:"name"`
+		Description string   `json:"description"`
+		RootDir     string   `json:"root_dir"`
+		DocsDir     string   `json:"docs_dir"`
+		OurParty    string   `json:"our_party"`
+		Currency    string   `json:"currency"`
+		Weekend     []int    `json:"weekend"`
+		Holidays    []string `json:"holidays"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -177,7 +181,7 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	p := core.Project{Name: name, Description: strings.TrimSpace(in.Description), Slug: slugFor(name, all), Status: "active"}
+	p := core.Project{Name: name, Description: strings.TrimSpace(in.Description), Slug: slugFor(name, all), Status: "active", OurParty: strings.TrimSpace(in.OurParty), Currency: strings.TrimSpace(in.Currency), Weekend: in.Weekend, Holidays: in.Holidays}
 	root := in.RootDir
 	if strings.TrimSpace(root) == "" {
 		// Do not adopt a folder that already holds something else.
@@ -241,10 +245,16 @@ func (s *Server) getProject(w http.ResponseWriter, _ *http.Request, p core.Proje
 
 func (s *Server) patchProject(w http.ResponseWriter, r *http.Request, p core.Project) error {
 	var in struct {
-		Name        *string `json:"name"`
-		Description *string `json:"description"`
-		Status      *string `json:"status"`
-		Archived    *bool   `json:"archived"`
+		Name        *string   `json:"name"`
+		Description *string   `json:"description"`
+		Status      *string   `json:"status"`
+		Archived    *bool     `json:"archived"`
+		OurParty    *string   `json:"our_party"`
+		Currency    *string   `json:"currency"`
+		Weekend     *[]int    `json:"weekend"`
+		Holidays    *[]string `json:"holidays"`
+		// CalendarToken confirms the date moves of a new calendar.
+		CalendarToken string `json:"calendar_token"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -268,7 +278,25 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request, p core.Pro
 	if in.Archived != nil {
 		p.Archived = *in.Archived
 	}
-	out, err := s.Store.UpdateProject(r.Context(), p)
+	if in.OurParty != nil {
+		p.OurParty = strings.TrimSpace(*in.OurParty)
+	}
+	if in.Currency != nil {
+		p.Currency = strings.TrimSpace(*in.Currency)
+	}
+	if in.Weekend != nil {
+		p.Weekend = *in.Weekend
+	}
+	if in.Holidays != nil {
+		p.Holidays = *in.Holidays
+	}
+	var out core.Project
+	var err error
+	if in.CalendarToken != "" {
+		out, err = s.Store.ApplyCalendar(r.Context(), p, in.CalendarToken)
+	} else {
+		out, err = s.Store.UpdateProject(r.Context(), p)
+	}
 	if err != nil {
 		return err
 	}

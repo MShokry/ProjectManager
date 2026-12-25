@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -14,6 +15,11 @@ var (
 )
 
 type Project struct {
+	OurParty string   `json:"our_party"`
+	Currency string   `json:"currency"`
+	Weekend  []int    `json:"weekend"`
+	Holidays []string `json:"holidays"`
+
 	ID          int64  `json:"id"`
 	Slug        string `json:"slug"`
 	Name        string `json:"name"`
@@ -27,6 +33,9 @@ type Project struct {
 }
 
 type Document struct {
+	DocumentMeta
+	TypeOverride string `json:"type_override"`
+
 	Main      bool            `json:"main"`
 	ID        int64           `json:"id"`
 	ProjectID int64           `json:"project_id"`
@@ -45,6 +54,9 @@ type Document struct {
 }
 
 type Chunk struct {
+	DocumentMeta
+	Clause string `json:"clause"`
+
 	Main       bool   `json:"main"`
 	ID         int64  `json:"id"`
 	ProjectID  int64  `json:"project_id"`
@@ -82,6 +94,31 @@ type Citation struct {
 }
 
 type Record struct {
+	Warnings       []string  `json:"warnings"`
+	Baseline       string    `json:"baseline"`
+	DoneOn         string    `json:"done_on"`
+	DateRule       *DateRule `json:"date_rule"`
+	Clause         string    `json:"clause"`
+	Side           string    `json:"side"`
+	LosesRight     bool      `json:"loses_right"`
+	NoticeDays     int       `json:"notice_days"`
+	Repeat         *Repeat   `json:"repeat"`
+	Amount         string    `json:"amount"`
+	Currency       string    `json:"currency"`
+	Direction      string    `json:"direction"`
+	Trigger        string    `json:"trigger"`
+	InvoicedOn     string    `json:"invoiced_on"`
+	DaysEffect     int       `json:"days_effect"`
+	SignedOn       string    `json:"signed_on"`
+	Response       string    `json:"response"`
+	ReviewedOn     string    `json:"reviewed_on"`
+	Value          string    `json:"value"`
+	Unit           string    `json:"unit"`
+	TermKey        string    `json:"term_key"`
+	BaselineSource string    `json:"baseline_source"`
+	// DueComputed: the forecast came from the date rule, so it may be computed again.
+	DueComputed bool `json:"due_computed,omitempty"`
+
 	ID          int64           `json:"id"`
 	ProjectID   int64           `json:"project_id"`
 	Kind        string          `json:"kind"`
@@ -103,6 +140,28 @@ type Record struct {
 // RecordPatch: nil fields stay unchanged (update) or take defaults (create).
 // Create needs Kind and Title. Kind cannot change on update.
 type RecordPatch struct {
+	Baseline       *string   `json:"baseline,omitempty"`
+	DoneOn         *string   `json:"done_on,omitempty"`
+	DateRule       *DateRule `json:"date_rule,omitempty"`
+	Clause         *string   `json:"clause,omitempty"`
+	Side           *string   `json:"side,omitempty"`
+	LosesRight     *bool     `json:"loses_right,omitempty"`
+	NoticeDays     *int      `json:"notice_days,omitempty"`
+	Repeat         *Repeat   `json:"repeat,omitempty"`
+	Amount         *string   `json:"amount,omitempty"`
+	Currency       *string   `json:"currency,omitempty"`
+	Direction      *string   `json:"direction,omitempty"`
+	Trigger        *string   `json:"trigger,omitempty"`
+	InvoicedOn     *string   `json:"invoiced_on,omitempty"`
+	DaysEffect     *int      `json:"days_effect,omitempty"`
+	SignedOn       *string   `json:"signed_on,omitempty"`
+	Response       *string   `json:"response,omitempty"`
+	ReviewedOn     *string   `json:"reviewed_on,omitempty"`
+	Value          *string   `json:"value,omitempty"`
+	Unit           *string   `json:"unit,omitempty"`
+	TermKey        *string   `json:"term_key,omitempty"`
+	BaselineSource *string   `json:"baseline_source,omitempty"`
+
 	Kind        *string         `json:"kind,omitempty"`
 	Title       *string         `json:"title,omitempty"`
 	Body        *string         `json:"body,omitempty"`
@@ -128,6 +187,10 @@ type RecordFilter struct {
 
 // Statuses per kind: the first is the default.
 var Statuses = map[string][]string{
+	"payment":     {"planned", "invoiced", "approved", "paid", "disputed"},
+	"obligation":  {"open", "met", "missed", "waived"},
+	"term":        {"active", "superseded"},
+	"deliverable": {"planned", "submitted", "approved", "rejected"},
 	"task":        {"todo", "in_progress", "blocked", "done", "cancelled"},
 	"risk":        {"open", "mitigating", "closed"},
 	"issue":       {"open", "in_progress", "closed"},
@@ -140,12 +203,16 @@ var Statuses = map[string][]string{
 	"stakeholder": {"active", "inactive"},
 }
 
-// ClosedStatuses end a record's life for "open" filters.
-var ClosedStatuses = map[string]bool{
-	"done": true, "cancelled": true, "closed": true, "validated": true, "invalid": true,
-	"met": true, "approved": true, "superseded": true, "held": true, "rejected": true,
-	"implemented": true, "inactive": true,
+// ClosedByKind identifies terminal statuses for each record type.
+var ClosedByKind = map[string][]string{
+	"task": {"done", "cancelled"}, "risk": {"closed"}, "issue": {"closed"},
+	"assumption": {"validated", "invalid"}, "dependency": {"met"}, "decision": {"approved", "superseded"},
+	"milestone": {"done"}, "meeting": {"held", "cancelled"}, "change": {"rejected", "implemented"},
+	"stakeholder": {"inactive"}, "payment": {"paid"}, "obligation": {"met", "missed", "waived"},
+	"term": {"superseded"}, "deliverable": {"approved"},
 }
+
+func IsClosed(kind, status string) bool { return slices.Contains(ClosedByKind[kind], status) }
 
 type Proposal struct {
 	ID        int64       `json:"id"`
@@ -199,25 +266,35 @@ type Retrieval struct {
 	Text      string
 }
 
+// Reason is why a project is red or amber, linked to one record.
+type Reason struct {
+	Code     string `json:"code"`
+	RecordID int64  `json:"record_id"`
+	Title    string `json:"title"`
+	Date     string `json:"date"`
+	Days     int    `json:"days"`
+}
+
 type ProjectSummary struct {
-	Project      Project `json:"project"`
-	Health       string  `json:"health"` // red|amber|green
-	Documents    int     `json:"documents"`
-	OpenTasks    int     `json:"open_tasks"`
-	OverdueTasks int     `json:"overdue_tasks"`
-	Overdue      int     `json:"overdue"`
-	DueSoon      int     `json:"due_soon"`
-	Blocked      int     `json:"blocked"`
-	HighRisks    int     `json:"high_risks"`
-	OpenIssues   int     `json:"open_issues"`
-	Pending      int     `json:"pending_proposals"`
-	NextTitle    string  `json:"next_milestone"`
-	NextDue      string  `json:"next_milestone_due"`
+	Reasons      []Reason `json:"reasons"`
+	Project      Project  `json:"project"`
+	Health       string   `json:"health"` // red|amber|grey|green
+	Documents    int      `json:"documents"`
+	OpenTasks    int      `json:"open_tasks"`
+	OverdueTasks int      `json:"overdue_tasks"`
+	Overdue      int      `json:"overdue"`
+	DueSoon      int      `json:"due_soon"`
+	Blocked      int      `json:"blocked"`
+	HighRisks    int      `json:"high_risks"`
+	OpenIssues   int      `json:"open_issues"`
+	Pending      int      `json:"pending_proposals"`
+	NextTitle    string   `json:"next_milestone"`
+	NextDue      string   `json:"next_milestone_due"`
 }
 
 type ReportSections struct {
-	OpenTasks, BlockedTasks                                           int
-	Completed, Overdue, Blocked, Risks, Issues, Decisions, Milestones []Record
+	OpenTasks, BlockedTasks                                                             int
+	Completed, CompletedUnknown, Overdue, Blocked, Risks, Issues, Decisions, Milestones []Record
 }
 
 type Usage struct {
@@ -232,6 +309,11 @@ type Usage struct {
 // Store is implemented by internal/store (A) and faked by B in tests.
 // Every method with a project id returns ErrNotFound if the row is in another project.
 type Store interface {
+	FoundationStore
+
+	// AllRecords is every record of one project, for Today, charts and the map.
+	AllRecords(ctx context.Context, projectID int64) ([]Record, error)
+
 	CreateProject(ctx context.Context, p Project) (Project, error)
 	UpdateProject(ctx context.Context, p Project) (Project, error) // name, description, status, archived
 	Project(ctx context.Context, id int64) (Project, error)

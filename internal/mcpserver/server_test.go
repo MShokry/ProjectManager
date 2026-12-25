@@ -143,11 +143,11 @@ func TestTools(t *testing.T) {
 		t.Error("search crossed projects")
 	}
 	seen, _ := s.Retrieved(context.Background(), "s")
-	if !strings.Contains(seen[cref], "Acme") || len(seen) != 1 {
+	if !strings.Contains(seen[cref], "Acme") || seen["k:today"] != "Today = 2026-01-10" {
 		t.Errorf("retrieval not logged: %v", seen)
 	}
 	ok("kb_read", `{"ref":"`+cref+`","around":2}`, "Acme")
-	ok("list_documents", `{}`, `"type":"pdf"`)
+	ok("list_documents", `{}`, `"ext":"pdf"`)
 	ok("list_records", `{"status":"open"}`, `"count":1`)
 	ok("get_record", `{"ref":"`+rref+`"}`, `"truncated":true`)
 	ok("propose_change", `{"action":"create","fields":{"kind":"task","title":"Call Acme"},"source_refs":["`+cref+`"],"reason":"minutes"}`, `"pending"`)

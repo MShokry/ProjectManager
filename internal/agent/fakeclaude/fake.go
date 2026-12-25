@@ -184,6 +184,9 @@ func run(args []string) int {
 	case has("fail"):
 		result("API Error: something broke", true)
 		return 1
+	case has("too many steps"):
+		emit(map[string]any{"type": "result", "subtype": "error_max_turns", "is_error": true, "errors": []string{"Reached maximum number of turns (20)"}, "total_cost_usd": 0.01})
+		return 1
 	case has("crash"):
 		fmt.Fprintln(os.Stderr, "segmentation fault")
 		return 2

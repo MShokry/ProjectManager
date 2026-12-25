@@ -590,7 +590,7 @@ claude -p --output-format stream-json --verbose
   --permission-mode dontAsk --permission-prompts none
   --setting-sources ""
   --settings '{"autoMemoryEnabled":false,"enableArtifact":false,"disableClaudeAiConnectors":true}'
-  --system-prompt-file <file> --max-turns 12 --max-budget-usd <0.50>
+  --system-prompt-file <file> --max-turns 20 --max-budget-usd <0.50>
   --session-id <uuid>            first turn; later turns: --resume <uuid>
 ```
 - Working folder `<home>/agent/<scope>`, always empty. Setting sources are disabled, including ancestor instructions. The question goes to **stdin**.
@@ -710,3 +710,98 @@ Apply requires an explicit POST for the offered version. It serializes installat
 The server shuts down normally before launching the new executable on the same port. Unix uses `exec` in the same terminal, and Windows starts a new console. The dashboard opens again unless serving with `--no-open`. `pm rollback` requires the data folder's server to be stopped. It checks the previous binary's supported database schema. `--database` first snapshots the current database beside the matching backup and restores the backup through SQLite.
 
 The maintainer creates signed release artifacts with `cmd/pmrelease` and `scripts/release.sh`. See [RELEASING.md](RELEASING.md).
+
+## 14. Version 2 foundation: the contract for screens, health, Today, prompt and map
+
+Database schema 3. Before upgrading a schema 1 or 2 database, `store.Open` copies it to `pm.db.before-schema-3-YYYYMMDD-HHMMSS[-N]`, a new copy at every upgrade (`store.UpgradeCopy` gives the newest). A development database already at schema 3 without `records.due_computed` gets the column on open. Old rows are not changed; new columns start empty.
+
+### Types (`internal/core`: `core.go`, `v2.go`, `setup.go`)
+
+`Project` adds `our_party`, `currency`, `weekend` (0 Sunday to 6 Saturday, default `[5,6]`), `holidays` (`["2027-01-07"]`).
+
+`Record` adds `baseline` (contract date), `done_on`, `date_rule`, `clause`, `side` (`us|them|other`, empty = unknown), `loses_right`, `notice_days` (14 for new obligations), `repeat`, `amount` (decimal text), `currency`, `direction` (`in|out`), `trigger` (`r:N` milestone or deliverable), `invoiced_on`, `days_effect`, `signed_on`, `response`, `reviewed_on`, `value`, `unit`, `term_key`, `baseline_source`, and computed `warnings` (only `unsigned_change_work`: change implemented, or `extra.work_started`, without `signed_on`). `due` now means current forecast; show `due`, else `baseline` with "no forecast".
+`RecordPatch` has the same fields as optional values. To clear a rule send `"date_rule":{}`, a repeat `{"mode":"none"}`.
+`DateRule{after,n,unit,dir}`: `after` = `r:N`, `YYYY-MM-DD` or `event:Name`; `unit` = `calendar|business|week|month`; `dir` = `after|before`. `Repeat{mode,day,weekday}`: `weekly|monthly_day|monthly_last_weekday`.
+
+Statuses (first is default): payment `planned invoiced approved paid disputed`; obligation `open met missed waived`; term `active superseded`; deliverable `planned submitted approved rejected`. Closed is per kind: `core.IsClosed(kind,status)`. Payment `approved` is open; deliverable `approved` is closed.
+
+`Document` adds `type` (`unknown contract amendment scope schedule budget minutes change risk_register payment report correspondence`), `doc_date`, `revision`, `current`, `type_override`. The extension that `list_documents` called `type` is now `ext`. `Chunk` and `Hit` add `type`, `doc_date`, `revision`, `current`, `clause`.
+
+### Record behaviour
+
+- `baseline`: set from the first date a record had. Changing it needs `baseline_source`: `r:N` of an accepted or implemented change, or `c:N` of an amendment clause. Date rules also move it, after confirmation.
+- Contract dates (`baseline`) follow the base record's `done_on`, else `baseline`. Forecasts (`due`) follow `done_on`, else `due`, else `baseline`. A move is provisional while the base has no `done_on`.
+- A change that moves other records fails on PATCH with 409. Use preview, show the moves, then apply with the token. Accepting a proposal applies the moves at once: preview its `fields` first if the card must show them.
+- `done_on` needs a closed status; reopening clears it. Ask for it when closing (suggest today). Reports list empty ones under "Completed, date not known".
+- Closing a repeating obligation creates the next one, once.
+- `due_computed` marks a forecast a rule worked out; a forecast the user gave is never recomputed.
+- A rule that would move an existing `baseline` needs `baseline_source`, like a typed one.
+- One `active` term per known `term_key` (`price ld_amount ld_period ld_cap payment_days warranty_months notice_method`); a second is 409.
+- A new weekend or holidays that would move dates needs `calendar_token` from the preview (`PreviewCalendar`, `ApplyCalendar`; history source `calendar`).
+- One payment date (`insight.Dates`) serves health, Today, charts, report, summary and overview: an invoiced payment is due `invoiced_on` + payment days (calendar), else `baseline`, else it is "term unknown" and the forecast is only a promise. Health reasons add `payment_term_unknown`, `repeat_no_date`. Chart rows have `cost_unknown` when the terms cannot give the delay damages; payment lines have `promise`, `term_unknown`.
+- History rows are written for `due`, `baseline`, `status`, `amount`, `owner`. `source` is `user`, `proposal:N`, `setup:N`, `date_rule:r:N`, `repeat:r:N`, or the baseline source.
+- A record used by another rule or trigger cannot be deleted (409).
+
+### Store methods (in `core.Store`)
+
+```go
+SetDocumentType(ctx, projectID, id, typ string) (Document, error)              // "" = automatic
+SearchFiltered(ctx, projectID, query, limit, SearchFilter{Types, CurrentOnly}) ([]Hit, error)
+ListDocumentLines(ctx, projectID, types, name, pattern, after, limit) ([]DocumentLine, error)
+DocumentRefText(ctx, projectID, chunkID) (string, error)
+RecordHistory(ctx, projectID, recordID /* 0 = all */) ([]HistoryEntry, error)
+PreviewRecordDates(ctx, projectID, id, RecordPatch) (DatePreview, error)
+ApplyRecordDates(ctx, projectID, id, RecordPatch, token) (Record, error)
+SaveCalculation(ctx, Retrieval) (ref string, error)
+EstimateSetup, StartSetup, SetupStatus, ReadMoreSetup, SetupBatch, FinishSetupBatch,
+FinishSetup, RecoverSetupRuns, SubmitSetup, SetupItems, SetupClause, DecideSetup   // SetupStore
+```
+The screens start setup with `agent.Manager.StartSetup(ctx, pid, docIDs)` and `ReadMoreSetup(ctx, pid, runID, refs)`, never with the store. `internal/calc` (`Add`, `Between`, `Decimal`, `Calculate`) is the one calculator for screens too. Today comes from `server.Options.Today` / `clock.Today`; `PM_TODAY=YYYY-MM-DD` works only in a binary built with `-tags pmtest`.
+
+### HTTP (`P` = `/api/projects/{id}`)
+
+| Method and path | Request | Response |
+|---|---|---|
+| POST `/api/projects`, PATCH `P` | also `our_party`, `currency`, `weekend`, `holidays` | `Project` |
+| POST `P/calendar/preview` | `{"weekend","holidays"}` | `{"token","moves"}`; PATCH `P` then takes `calendar_token` |
+| GET `P/records?links=1` | | every milestone, deliverable, obligation, payment and change, with no limit |
+| GET, PUT `/api/settings` | also `setup_budget_usd` (0.05 to 10, default 1) | settings |
+| POST `P/documents/{doc}/type` | `{"type":"minutes"}` or `{"type":""}` | `Document` |
+| POST `P/records/{rec}/dates/preview` | `RecordPatch` | `{"token","moves":[{"record_id","title","field":"baseline\|due","old","new","provisional"}]}` |
+| POST `P/records/{rec}/dates/apply` | `{"fields":RecordPatch,"token"}` | `Record`; 409 if anything changed since the preview |
+| GET `P/records/{rec}/history`, `P/record-history` | | `{"history":[{"record_id","field","old","new","changed_at","source"}]}` |
+| POST `P/setup/estimate` | `{"document_ids":[1,2]}` | `{"characters","send_characters","batches","budget_usd","looks_unsigned","clause_list","unread":[SetupClause]}` |
+| POST `P/setup` | `{"document_ids":[1,2]}` | 202 `SetupRun`; 409 while this project is busy |
+| GET `P/setup/{run}` | | `SetupRun{"id","project_id","state":"running\|review\|budget\|error","session_id","budget_usd","cost_usd","looks_unsigned","created_at","error","unread":[SetupClause]}` |
+| POST `P/setup/{run}/read-more` | `{"refs":["c:9"]}`, `[]` = all unread | 202 `SetupRun` |
+| GET `P/setup/{run}/items` | | `{"items":[SetupItem]}` |
+| GET `P/setup/{run}/clauses/{ref}` | | `SetupClause{"ref","document_id","title","type","doc_date","number","heading","text","chars","batch","read","signed"}` |
+| POST `P/setup/{run}/decide` | `{"action":"party\|accept\|edit\|reject\|accept_all","item_id","our_party","fields":RecordPatch,"party"}` | `{"items":[SetupItem]}` |
+
+`SetupItem`: `id, run_id, key, group (parties terms dates deliverables payments duties assumptions), fields (RecordPatch), ref, clause, quote, rule, party, percent, evidence[{ref,quote}], state, decision (pending accepted rejected), warnings[{code,detail}], computed_date, calculation, waiting_for, changed_by, alternatives[{ref,clause,title,quote,fields,rule,percent}], record_id`.
+
+- `state`: `ready` (no date needed), `computed`, `provisional`, `waiting` (show "Waiting for: `waiting_for`"), `no_date` ("No date in the contract"), `conflict`, `superseded` (hide; it is in another row's alternatives or evidence).
+- `warnings.code`: `quote_not_found`, `check_number`, `check_unit`, `suggested_owner`, `check_currency`, `check_weekday`, `differs_from_record` (detail `was X`; accepting changes the saved record, `record_id`), `maybe_recorded`, `needs_first_date`, `not_in_contract`, `conflict`, `other_source_differs`, `payment_percent_difference`, `payment_amount_difference`, `looks_unsigned`. B adds the English and Arabic labels. `accept_all` takes only pending, not superseded rows with no warning.
+- "Assumed calendar days" and "holidays not counted" are inside `calculation`, not warnings.
+- `decide` needs our party (sent once as `our_party`, stored on the project). Each call is one transaction. Accepting one conflict row rejects the others. Editing `baseline` or `due` drops the item's date rule. Show "Check against the signed contract. This is not legal advice."
+- A run in state `budget` or `error` can still be reviewed; its `unread` clauses must be listed. `unread` holds every clause not read yet, so while `running` it shrinks.
+- Accepting a milestone that counts from an event with no item creates an undated milestone for that event.
+- Running setup again marks what is already recorded; a different value is a change to the saved record, never a second term. Amendment review (2.6) is not built.
+- A batch that gives no item stays unread and the run ends `error` with `setup_empty_batch`.
+- Setup cost is on the run only, adds up over `read-more` passes, and is not in `/api/usage`.
+
+### MCP tools
+
+`kb_search` also takes `types` and `current_only`; hits carry `type`, `doc_date`, `revision`, `current`, `clause`. `list_records`, `get_record`, `propose_change` carry every record field. A proposed owner that is in neither a cited source nor the question is left out and named in the reason.
+
+| Tool | Input | Result |
+|---|---|---|
+| `kb_list` | `type` or `types` or `filter` (file name), `pattern?` (words on one line), `after?`, `limit?` (100) | `{"documents":["c:12 \| title \| date \| line"],"next_after":0}`, up to 12,000 characters |
+| `calc` | `op` `add subtract days_between full_weeks_between compare_dates multiply percent sum count`; `unit?`; `inputs:[{value,ref}\|{value,question:true}\|{step:n}]` or `refs` (up to 200, `sum` needs `label`); or `steps` with up to 12 such operations | `{"ref":"k:3","result","evidence"}`, or `{"steps":[{"step",("ref","result","evidence")\|"error"}]}` |
+| `submit_setup` | `items` (1 to 40 `SetupInput`) | `{"submitted"}`; the only tool of `pm mcp --project N --setup R --batch B` |
+
+`[k:N]` and `[k:today]` are citable; the answer check accepts them, and the citation text holds the calculation and its inputs. Sums refuse a ref without exactly one value for the label, two refs of one document, and mixed currencies.
+
+### Questions and the answer check
+
+Prompt version 6: all calculations go in one `calc` call; a turn is limited to 20 steps, and the limit is the error `max_turns`. `calc` refuses a number with a scale word, in accounting brackets or malformed, and an offset whose unit the cited text does not state. In the answer check a short bold line that states something needs its own ref; a short yes/no opening ("No, not yet.") is kept when the next sentence of the same block is cited; table headers stay while a row stays; unpaired `**` is removed.
