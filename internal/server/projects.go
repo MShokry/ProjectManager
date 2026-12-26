@@ -253,6 +253,7 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request, p core.Pro
 		Currency    *string   `json:"currency"`
 		Weekend     *[]int    `json:"weekend"`
 		Holidays    *[]string `json:"holidays"`
+		DocsDir     *string   `json:"docs_dir"`
 		// CalendarToken confirms the date moves of a new calendar.
 		CalendarToken string `json:"calendar_token"`
 	}
@@ -290,8 +291,37 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request, p core.Pro
 	if in.Holidays != nil {
 		p.Holidays = *in.Holidays
 	}
+	// The folder is checked before anything is saved.
+	docsDir := ""
+	if in.DocsDir != nil && strings.TrimSpace(*in.DocsDir) != "" {
+		dir, err := s.folder(*in.DocsDir, "documents folder")
+		if err != nil {
+			return err
+		}
+		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+			return invalid("the documents folder does not exist")
+		}
+		docsDir = dir
+	}
 	var out core.Project
 	var err error
+	if in.DocsDir != nil {
+		if docsDir == "" {
+			own, err := s.folder(filepath.Join(p.RootDir, "docs"), "documents folder")
+			if err != nil {
+				return err
+			}
+			if err := os.MkdirAll(own, 0o700); err != nil {
+				return invalid("the documents folder could not be created: %v", err)
+			}
+		}
+		if out, err = s.Store.SetDocsDir(r.Context(), p.ID, docsDir); err != nil {
+			return err
+		}
+		p.DocsDir = out.DocsDir
+		// Unchanged files keep their text, so saved sources still open.
+		s.Ingestor.Request(p.ID, false)
+	}
 	if in.CalendarToken != "" {
 		out, err = s.Store.ApplyCalendar(r.Context(), p, in.CalendarToken)
 	} else {

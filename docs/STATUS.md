@@ -1,6 +1,11 @@
 # Build status (25 December 2026)
 Go: `export PATH="$HOME/sdk/go1.27.5/bin:$PATH" CGO_ENABLED=0`
 
+Version 0.3.2 (26 December 2026)
+- The documents folder of a project can be changed; subfolders can be left unread.
+- "Save as PDF" on the report page (the browser's print window). The report spells out 10 health reasons, then says how many more.
+- Tried on the Mac with 310 files and 120 records, Arabic report printed with headless Chrome. Not tried: the button itself, Safari, Edge, Windows.
+
 Done
 - Requirements, research, architecture (PM agent); knowledge base and fix round (Codex Sol); application and dashboard (Claude Sonnet); cross-review of 20 findings (Codex Sol).
 - `go vet` for macOS and Windows, all Go tests, three builds of 13 to 14 MB.

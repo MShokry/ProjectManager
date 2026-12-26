@@ -63,7 +63,8 @@ type Server struct {
 	applying        sync.RWMutex
 	restarting      bool // guarded by applying
 
-	picking sync.Mutex // held while a folder dialog is open
+	picking  sync.Mutex // held while a folder dialog is open
+	folderMu sync.Mutex // one change of the ignored folders at a time
 
 	mu       sync.Mutex
 	port     int
@@ -230,6 +231,7 @@ func (s *Server) Handler() http.Handler {
 	handle("PUT "+p+"/instructions", s.project(s.putInstructions))
 	handle("GET "+p+"/documents", s.project(s.listDocuments))
 	handle("POST "+p+"/documents", s.project(s.upload))
+	handle("POST "+p+"/folders", s.project(s.ignoreFolder))
 	handle("POST "+p+"/documents/{doc}/exclude", s.project(s.exclude))
 	handle("POST "+p+"/documents/{doc}/main", s.project(s.setDocumentMain))
 	handle("POST "+p+"/documents/{doc}/type", s.project(s.setDocumentType))

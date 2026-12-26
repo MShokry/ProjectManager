@@ -399,46 +399,8 @@ func (d *DB) CreateProject(ctx context.Context, p core.Project) (core.Project, e
 		if err != nil {
 			return err
 		}
-		// Keep the generated vault separate from source documents.
-		vaultPath, err := canonical(filepath.Join(p.RootDir, "vault"))
-		if err != nil {
-			return err
-		}
-		if within(p.DocsDir, vaultPath) || within(vaultPath, p.DocsDir) {
-			return invalid("project vault and documents folders overlap")
-		}
-		rows, err := tx.QueryContext(ctx, "SELECT root_dir, docs_dir, slug, name FROM projects")
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var root, docs, slug, name string
-			if err := rows.Scan(&root, &docs, &slug, &name); err != nil {
-				return err
-			}
-			for _, stored := range []*string{&root, &docs} {
-				resolved, err := canonical(*stored)
-				if err != nil {
-					return err
-				}
-				*stored = resolved
-			}
-			if slug == p.Slug || within(root, p.RootDir) && within(p.RootDir, root) {
-				return core.ErrConflict
-			}
-			if within(docs, p.DocsDir) && within(p.DocsDir, docs) {
-				return invalid(fmt.Sprintf("documents folder is already used by project %q", name))
-			}
-			for _, a := range []string{root, docs} {
-				for _, b := range []string{p.RootDir, p.DocsDir} {
-					if within(a, b) || within(b, a) {
-						return invalid(fmt.Sprintf("project or documents folder overlaps project %q", name))
-					}
-				}
-			}
-		}
-		if err := rows.Err(); err != nil {
+		p.ID = 0 // a new project has none yet
+		if err := checkFolders(ctx, tx, p); err != nil {
 			return err
 		}
 		return tx.QueryRowContext(ctx, `INSERT INTO projects(slug,name,description,root_dir,docs_dir,status,archived,created_at,updated_at,our_party,currency,weekend,holidays)
@@ -448,6 +410,78 @@ func (d *DB) CreateProject(ctx context.Context, p core.Project) (core.Project, e
 		return core.Project{}, err
 	}
 	return p, nil
+}
+
+// checkFolders keeps the vault apart from the documents and every project's
+// folders apart from the others. p.ID is 0 for a new project.
+func checkFolders(ctx context.Context, tx *sql.Tx, p core.Project) error {
+	// Keep the generated vault separate from source documents.
+	vaultPath, err := canonical(filepath.Join(p.RootDir, "vault"))
+	if err != nil {
+		return err
+	}
+	if within(p.DocsDir, vaultPath) || within(vaultPath, p.DocsDir) {
+		return invalid("project vault and documents folders overlap")
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT root_dir, docs_dir, slug, name FROM projects WHERE id!=?", p.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var root, docs, slug, name string
+		if err := rows.Scan(&root, &docs, &slug, &name); err != nil {
+			return err
+		}
+		for _, stored := range []*string{&root, &docs} {
+			resolved, err := canonical(*stored)
+			if err != nil {
+				return err
+			}
+			*stored = resolved
+		}
+		if slug == p.Slug || within(root, p.RootDir) && within(p.RootDir, root) {
+			return core.ErrConflict
+		}
+		if within(docs, p.DocsDir) && within(p.DocsDir, docs) {
+			return invalid(fmt.Sprintf("documents folder is already used by project %q", name))
+		}
+		for _, a := range []string{root, docs} {
+			for _, b := range []string{p.RootDir, p.DocsDir} {
+				if within(a, b) || within(b, a) {
+					return invalid(fmt.Sprintf("project or documents folder overlaps project %q", name))
+				}
+			}
+		}
+	}
+	return rows.Err()
+}
+
+// SetDocsDir points a project at another documents folder. An empty dir means
+// the project's own docs folder.
+func (d *DB) SetDocsDir(ctx context.Context, id int64, dir string) (core.Project, error) {
+	var out core.Project
+	err := d.write(ctx, func(tx *sql.Tx) error {
+		p, err := scanProject(tx.QueryRowContext(ctx, "SELECT "+projectCols+" FROM projects WHERE id=?", id))
+		if err != nil {
+			return err
+		}
+		if dir == "" {
+			dir = filepath.Join(p.RootDir, "docs")
+		}
+		if p.DocsDir, err = canonical(dir); err != nil {
+			return err
+		}
+		if p.RootDir, err = canonical(p.RootDir); err != nil {
+			return err
+		}
+		if err := checkFolders(ctx, tx, p); err != nil {
+			return err
+		}
+		out, err = scanProject(tx.QueryRowContext(ctx, "UPDATE projects SET docs_dir=?,updated_at=? WHERE id=? RETURNING "+projectCols, p.DocsDir, now(), id))
+		return err
+	})
+	return out, err
 }
 
 func (d *DB) UpdateProject(ctx context.Context, p core.Project) (core.Project, error) {

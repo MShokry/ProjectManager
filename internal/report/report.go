@@ -12,16 +12,19 @@ import (
 
 var labels = map[string]map[string]string{
 	"en": {"title": "Status report", "date": "Date", "period": "Period: last %d days", "health": "Health",
-		"red": "Red", "amber": "Amber", "green": "Green", "grey": "Not enough data", "progress": "Progress", "done": "Completed in the period", "unknownDone": "Completed, date not known",
+		"moreReasons": "and %d more", "red": "Red", "amber": "Amber", "green": "Green", "grey": "Not enough data", "progress": "Progress", "done": "Completed in the period", "unknownDone": "Completed, date not known",
 		"openTasks": "Open tasks: %d (blocked: %d)", "overdue": "Overdue", "risks": "Open risks", "issues": "Open issues",
 		"decisions": "Decisions", "milestones": "Next milestones", "blocked": "Blocked", "none": "None.",
 		"item": "Item", "owner": "Owner", "due": "Due", "status": "Status", "score": "Score"},
 	"ar": {"title": "تقرير الحالة", "date": "التاريخ", "period": "الفترة: آخر %d يوما", "health": "الحالة العامة",
-		"red": "حمراء", "amber": "صفراء", "green": "خضراء", "grey": "بيانات غير كافية", "progress": "التقدم", "done": "المنجز خلال الفترة", "unknownDone": "منجز، تاريخ الإنجاز غير معروف",
+		"moreReasons": "وأسباب أخرى: %d", "red": "حمراء", "amber": "صفراء", "green": "خضراء", "grey": "بيانات غير كافية", "progress": "التقدم", "done": "المنجز خلال الفترة", "unknownDone": "منجز، تاريخ الإنجاز غير معروف",
 		"openTasks": "المهام المفتوحة: %d (المتوقفة: %d)", "overdue": "المتأخرات", "risks": "المخاطر المفتوحة",
 		"issues": "المشكلات المفتوحة", "decisions": "القرارات", "milestones": "المعالم القادمة", "blocked": "المتوقف",
 		"none": "لا يوجد.", "item": "البند", "owner": "المسؤول", "due": "الاستحقاق", "status": "الوضع", "score": "الدرجة"},
 }
+
+// maxReasons is how many reasons of the health the report spells out.
+const maxReasons = 10
 
 var reasonLabels = map[string]map[string]string{
 	"en": {"contract_date_passed": "contract date passed %d days ago", "damages_slip": "forecast %d days after the contract date, delay damages apply",
@@ -111,7 +114,12 @@ func Generate(ctx context.Context, s core.Store, projectID int64, today string, 
 	fmt.Fprintf(&b, "# %s: %s\n\n%s: %s. %s.\n", l["title"], cell(p.Name), l["date"], today, fmt.Sprintf(l["period"], days))
 	if health != "" {
 		fmt.Fprintf(&b, "%s: %s\n", l["health"], l[health])
-		for _, r := range reasons {
+		// The tables below list the late work; the header gives the first reasons.
+		for i, r := range reasons {
+			if i == maxReasons {
+				fmt.Fprintf(&b, "- "+l["moreReasons"]+"\n", len(reasons)-i)
+				break
+			}
 			text := reasonLabels[lang][r.Code]
 			if strings.Contains(text, "%d") {
 				text = fmt.Sprintf(text, r.Days)

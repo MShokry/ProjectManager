@@ -594,6 +594,9 @@ async function viewDocuments(view, p) {
   const uploadBar = h('div', { role: 'status' });
   let timer = 0;
   let docs = [];
+  const folderList = h('div');
+  let drawnFolders = '';
+  let foldersOpen = false;
   const filter = h('input', { type: 'search', dir: 'auto', 'aria-label': t('filterDocs'), placeholder: t('filterDocs'), oninput: () => draw() });
   const typeFilter = select([['', t('allTypes')], ...DOC_TYPES.map((x) => [x, t('dt_' + x)])], '', { 'aria-label': t('docType'), onchange: () => draw() });
   cleanups.push(() => clearTimeout(timer));
@@ -602,7 +605,7 @@ async function viewDocuments(view, p) {
     const q = filter.value.trim().toLowerCase();
     const match = docs.filter((d) => (!typeFilter.value || (d.type || 'unknown') === typeFilter.value) && (!q || (d.title + ' ' + d.rel_path).toLowerCase().includes(q)));
     // Thousands of files are filtered, never drawn all at once.
-    const rows = match.slice().sort((a, b) => Number(!!b.main) - Number(!!a.main)).slice(0, 200).map((d) => [
+    const rows = match.slice().sort((a, b) => Number(a.status === 'missing') - Number(b.status === 'missing') || Number(!!b.main) - Number(!!a.main)).slice(0, 200).map((d) => [
       h('td', null, user('div', d.title), d.current === false ? h('span', { class: 'flag' }, t('olderRevision')) : null, h('div', { class: 'muted small' }, h('bdi', { dir: 'ltr' }, (d.source === 'notes' ? 'vault/Notes/' : '') + d.rel_path))),
       h('td', null, select([['', d.type_override ? t('typeAuto') : `${t('dt_' + (d.type || 'unknown'))} (${t('auto')})`], ...DOC_TYPES.map((x) => [x, t('dt_' + x)])], d.type_override || '', {
         'aria-label': `${t('docType')}: ${d.title}`,
@@ -633,6 +636,47 @@ async function viewDocuments(view, p) {
     list.replaceChildren(match.length > rows.length ? h('p', { class: 'muted small' }, t('showingFirst', { n: rows.length, total: match.length })) : '', rows.length ? table([t('file'), t('docType'), t('kind'), t('pages'), t('status'), '', ''], rows) : empty(docs.length ? 'noHits' : 'noDocuments'));
   }
 
+  // Redrawn only when it changes, so a refresh does not take the focus away.
+  function drawFolders(folders) {
+    const next = JSON.stringify(folders);
+    if (next === drawnFolders) return;
+    drawnFolders = next;
+    const skipped = folders.filter((f) => f.ignored).length;
+    folderList.replaceChildren(folders.length ? h('details', { open: foldersOpen ? '' : undefined, ontoggle: (e) => { foldersOpen = e.target.open; } },
+      h('summary', null, t('subfolders', { n: folders.length, skipped })),
+      h('p', { class: 'muted small' }, t('subfoldersHint')),
+      folders.map((f) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !f.ignored, onchange: (e) => {
+        const input = e.target;
+        return run(input, async () => {
+          try {
+            await api('POST', `${base}/folders`, { path: f.path, ignored: !input.checked });
+          } catch (err) {
+            input.checked = !input.checked;
+            throw err;
+          }
+          await refresh();
+        });
+      } }), h('bdi', { dir: 'ltr' }, f.path)))) : '');
+  }
+
+  const folderBox = h('input', { dir: 'ltr', value: p.docs_dir, 'aria-label': t('folder') });
+  const saveFolder = async (dir) => {
+    await api('PATCH', base, { docs_dir: dir });
+    toast(t('folderChanged'));
+    await render();
+  };
+  const folderForm = h('form', { hidden: true, onsubmit: (e) => {
+    e.preventDefault();
+    run(null, () => saveFolder(folderBox.value));
+  } },
+    h('p', { class: 'muted small' }, t('changeFolderHint')),
+    h('div', { class: 'pick' }, folderBox, btn(t('browse'), async () => {
+      const got = await api('POST', '/api/pick-folder');
+      if (got.path) folderBox.value = got.path;
+    })),
+    h('div', { class: 'row' }, h('button', { type: 'submit', class: 'primary' }, t('save')),
+      external ? btn(t('useOwnFolder'), () => saveFolder('')) : null));
+
   async function refresh() {
     clearTimeout(timer);
     const data = await api('GET', `${base}/documents`);
@@ -645,6 +689,7 @@ async function viewDocuments(view, p) {
       s.error ? h('p', { class: 'late' }, t('scanError', { e: s.error })) : '');
     docs = data.documents;
     draw();
+    drawFolders(data.folders || []);
     const moving = s.running || data.documents.some((d) => d.status === 'pending' || d.status === 'processing');
     timer = setTimeout(() => refresh().catch((e) => toast(e.message, true)), moving ? 1200 : 8000);
   }
@@ -700,7 +745,9 @@ async function viewDocuments(view, p) {
         h('a', { class: 'button', href: `#/p/${p.id}/setup` }, t('startFromContract')),
         btn(t('scanNow'), async () => { await api('POST', `${base}/scan`, { force: false }); await refresh(); }),
         btn(t('rereadAll'), async () => { await api('POST', `${base}/scan`, { force: true }); await refresh(); }))),
-    h('p', { class: 'muted small' }, t('folder') + ': ', h('bdi', { dir: 'ltr' }, p.docs_dir)),
+    h('p', { class: 'muted small' }, t('folder') + ': ', h('bdi', { dir: 'ltr' }, p.docs_dir), ' ',
+      h('button', { type: 'button', class: 'link', onclick: () => { folderForm.hidden = !folderForm.hidden; } }, t('changeFolder'))),
+    folderForm, folderList,
     external ? panel(null, h('p', null, t('externalDocs'))) : drop,
     uploadBar, panel(null, h('p', { class: 'muted small' }, t('mainDocumentHint')), status, h('div', { class: 'row' }, filter, typeFilter), list), panel(t('searchDocs'), search, hits));
   const waiting = state.pendingFiles; // chosen in the new-project form
@@ -722,11 +769,19 @@ async function viewReport(view, p) {
     const md = await api('GET', url);
     out.replaceChildren(markdown(md, []));
   };
+  // The browser offers the page title as the file name of a saved PDF.
+  const pdf = btn(t('savePDF'), async () => {
+    await show();
+    const title = document.title;
+    document.title = `${p.name} - ${t('report')} - ${todayISO()}`;
+    window.addEventListener('afterprint', () => { document.title = title; }, { once: true });
+    window.print();
+  }, 'primary');
   view.show(
     h('div', { class: 'head' }, h('h1', null, t('report')),
       h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); run(null, show); } },
-        h('label', { class: 'row' }, t('days'), days), h('button', { type: 'submit' }, t('preview')), link)),
-    h('p', { class: 'muted' }, t('reportIntro')), panel(null, out));
+        h('label', { class: 'row' }, t('days'), days), h('button', { type: 'submit' }, t('preview')), pdf, link)),
+    h('p', { class: 'muted' }, t('reportIntro')), h('div', { class: 'panel report-page' }, out));
   await show();
 }
 

@@ -767,6 +767,10 @@ The screens start setup with `agent.Manager.StartSetup(ctx, pid, docIDs)` and `R
 | GET `P/records?links=1` | | every milestone, deliverable, obligation, payment and change, with no limit |
 | GET, PUT `/api/settings` | also `setup_budget_usd` (0.05 to 10, default 1) | settings |
 | POST `P/documents/{doc}/type` | `{"type":"minutes"}` or `{"type":""}` | `Document` |
+| PATCH `P` | `{"docs_dir":"/full/path"}`, or `""` for the project's own folder | `Project`; starts a scan |
+| POST `P/folders` | `{"path":"drafts/old","ignored":true}` | `{"ignored":["drafts/old"]}`; starts a scan |
+
+`GET P/documents` also returns `folders: [{"path","ignored"}]` and leaves out the documents of ignored folders. The list is the setting `project:N:ignored` (no schema change).
 | POST `P/records/{rec}/dates/preview` | `RecordPatch` | `{"token","moves":[{"record_id","title","field":"baseline\|due","old","new","provisional"}]}` |
 | POST `P/records/{rec}/dates/apply` | `{"fields":RecordPatch,"token"}` | `Record`; 409 if anything changed since the preview |
 | GET `P/records/{rec}/history`, `P/record-history` | | `{"history":[{"record_id","field","old","new","changed_at","source"}]}` |

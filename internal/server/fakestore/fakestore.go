@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -82,6 +83,21 @@ func (s *Store) CreateProject(_ context.Context, p core.Project) (core.Project, 
 	}
 	p.CreatedAt, p.UpdatedAt = now(), now()
 	s.projects[p.ID] = p
+	return p, nil
+}
+
+func (s *Store) SetDocsDir(_ context.Context, id int64, dir string) (core.Project, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.projects[id]
+	if !ok {
+		return p, core.ErrNotFound
+	}
+	if dir == "" {
+		dir = filepath.Join(p.RootDir, "docs")
+	}
+	p.DocsDir = dir
+	s.projects[id] = p
 	return p, nil
 }
 

@@ -168,6 +168,11 @@ func (i *Ingestor) scan(ctx context.Context, id int64, force bool, s *core.Inges
 	for _, state := range states {
 		old[fileKey{state.Source, state.RelPath}] = state
 	}
+	value, err := i.db.Setting(ctx, core.IgnoredKey(id))
+	if err != nil {
+		return err
+	}
+	ignored := core.IgnoredFolders(value)
 	type source struct{ name, path string }
 	sources := []source{{"docs", project.DocsDir}, {"notes", filepath.Join(project.RootDir, "vault", "Notes")}}
 	var files []candidate
@@ -187,7 +192,11 @@ func (i *Ingestor) scan(ctx context.Context, id int64, force bool, s *core.Inges
 			continue
 		}
 		defer root.Close()
-		entries, err := walk(ctx, root, src.name)
+		var skip []string
+		if src.name == "docs" {
+			skip = ignored
+		}
+		entries, err := walk(ctx, root, src.name, skip)
 		files = append(files, entries...)
 		safe[src.name] = err == nil
 		if err != nil {
@@ -260,7 +269,7 @@ func openSource(path string) (*os.Root, error) {
 	return root, nil
 }
 
-func walk(ctx context.Context, root *os.Root, source string) ([]candidate, error) {
+func walk(ctx context.Context, root *os.Root, source string, skip []string) ([]candidate, error) {
 	var out []candidate
 	var walkErr error
 	err := fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
@@ -278,6 +287,9 @@ func walk(ctx context.Context, root *os.Root, source string) ([]candidate, error
 				return fs.SkipDir
 			}
 			return nil
+		}
+		if d.IsDir() && core.UnderFolder(path, skip) {
+			return fs.SkipDir
 		}
 		if path == "." || !d.IsDir() && (!d.Type().IsRegular() || !extract.Supported(filepath.Ext(path))) {
 			return nil

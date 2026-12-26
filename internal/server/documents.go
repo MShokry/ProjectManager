@@ -1,15 +1,19 @@
 package server
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"mime"
 	"mime/multipart"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -24,7 +28,86 @@ func (s *Server) listDocuments(w http.ResponseWriter, r *http.Request, p core.Pr
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, map[string]any{"documents": list(docs), "ingest": s.Ingestor.Status(p.ID)})
+	ignored, err := s.ignoredFolders(r.Context(), p.ID)
+	if err != nil {
+		return err
+	}
+	// Every folder that holds a document, and every ignored one.
+	seen := map[string]bool{}
+	for _, f := range ignored {
+		seen[f] = true
+	}
+	shown := docs[:0:0]
+	for _, d := range docs {
+		if d.Source == "docs" {
+			for dir := path.Dir(d.RelPath); dir != "."; dir = path.Dir(dir) {
+				if d.Status != "missing" {
+					seen[dir] = true
+				}
+			}
+			if core.UnderFolder(d.RelPath, ignored) {
+				continue
+			}
+		}
+		shown = append(shown, d)
+	}
+	folders := []folder{}
+	for _, name := range slices.Sorted(maps.Keys(seen)) {
+		// A folder inside an ignored one is covered by it.
+		if parent := path.Dir(name); core.UnderFolder(parent, ignored) {
+			continue
+		}
+		folders = append(folders, folder{name, slices.Contains(ignored, name)})
+	}
+	writeJSON(w, 200, map[string]any{"documents": list(shown), "folders": folders, "ingest": s.Ingestor.Status(p.ID)})
+	return nil
+}
+
+type folder struct {
+	Path    string `json:"path"`
+	Ignored bool   `json:"ignored"`
+}
+
+func (s *Server) ignoredFolders(ctx context.Context, project int64) ([]string, error) {
+	value, err := s.Store.Setting(ctx, core.IgnoredKey(project))
+	return core.IgnoredFolders(value), err
+}
+
+// ignoreFolder turns reading of one subfolder of the documents off or on.
+func (s *Server) ignoreFolder(w http.ResponseWriter, r *http.Request, p core.Project) error {
+	var in struct {
+		Path    string `json:"path"`
+		Ignored *bool  `json:"ignored"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if in.Ignored == nil || in.Path == "." || !fs.ValidPath(in.Path) {
+		return invalid("send a subfolder of the documents folder and ignored")
+	}
+	ctx := detached(r.Context())
+	s.folderMu.Lock()
+	defer s.folderMu.Unlock()
+	list, err := s.ignoredFolders(ctx, p.ID)
+	if err != nil {
+		return err
+	}
+	list = slices.DeleteFunc(list, func(f string) bool {
+		return f == in.Path || *in.Ignored && core.UnderFolder(f, []string{in.Path})
+	})
+	if *in.Ignored {
+		list = append(list, in.Path)
+	}
+	slices.Sort(list)
+	value, err := json.Marshal(list)
+	if err != nil {
+		return err
+	}
+	if err := s.Store.SetSetting(ctx, core.IgnoredKey(p.ID), string(value)); err != nil {
+		return err
+	}
+	s.Ingestor.Request(p.ID, false)
+	writeJSON(w, 200, map[string]any{"ignored": list})
 	return nil
 }
 

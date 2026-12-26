@@ -315,6 +315,7 @@ type Store interface {
 	AllRecords(ctx context.Context, projectID int64) ([]Record, error)
 
 	CreateProject(ctx context.Context, p Project) (Project, error)
+	SetDocsDir(ctx context.Context, id int64, dir string) (Project, error)
 	UpdateProject(ctx context.Context, p Project) (Project, error) // name, description, status, archived
 	Project(ctx context.Context, id int64) (Project, error)
 	Projects(ctx context.Context, includeArchived bool) ([]Project, error)
