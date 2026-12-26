@@ -195,3 +195,5 @@ mark { background: var(--soft); color: inherit; font-weight: 600; }
   .report-page th, .report-page td { border: 1px solid var(--line); overflow-wrap: break-word; }
   .report-page td:nth-child(n+3) { white-space: nowrap; }
 }
+button.copy { margin-top: .4rem; font-size: .78rem; }
+@media print { button.copy { display: none; } }

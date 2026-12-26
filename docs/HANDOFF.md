@@ -1,9 +1,9 @@
-# Handoff (26 December 2026, version 0.3.2)
+# Handoff (26 December 2026, version 0.3.3)
 
 State and measurements: [STATUS.md](STATUS.md). What to build next and why: [REQUIREMENTS-V2.md](REQUIREMENTS-V2.md), "Next", and [PM-REVIEW.md](PM-REVIEW.md). Contracts between packages: [ARCHITECTURE.md](ARCHITECTURE.md); section 14 is the newest and wins.
 
 ## Now
-The owner and a few friends try 0.3.2 (new: change the documents folder, leave subfolders unread, Save as PDF; see STATUS.md). Waiting from the owner: a sample of the PDF shape; whether mail is Gmail or Outlook (mail is not to be built yet). Zip files are under Releases, guide in [TESTERS-AR.md](TESTERS-AR.md). Expect reports from Windows first: it has never run there (OCR script, folder dialog, Remote Control window, stopping a question, update). Ask for `doctor` output and `pm-log.txt`. `dist/dev` and `dist/ready` are old trial builds; ignore them.
+The owner and a few friends try 0.3.3 (new: change the documents folder, leave subfolders unread, Save as PDF, Copy for Word; see STATUS.md). Waiting from the owner: a sample of the PDF shape; whether mail is Gmail or Outlook (mail is not to be built yet). Zip files are under Releases, guide in [TESTERS-AR.md](TESTERS-AR.md). Expect reports from Windows first: it has never run there (OCR script, folder dialog, Remote Control window, stopping a question, update). Ask for `doctor` output and `pm-log.txt`. `dist/dev` and `dist/ready` are old trial builds; ignore them.
 
 ## Next, in this order
 1. Fix what the trial finds, each with a test.

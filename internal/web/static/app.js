@@ -450,6 +450,46 @@ function turnError(err) {
   return out;
 }
 
+// ---------- copy for Word ----------
+
+const COPY_TAGS = ['h2', 'h3', 'p', 'div', 'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'strong', 'code', 'br'];
+const escapeHTML = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+// copyHTML writes a rendered reply as plain HTML that a word processor keeps:
+// headings, lists and bordered tables. A source button becomes [n].
+function copyHTML(node, dir) {
+  if (typeof node === 'string') return escapeHTML(node);
+  if (!node.tagName) return escapeHTML(node.textContent);
+  const tag = node.tagName.toLowerCase();
+  const inner = [...node.childNodes || node.children].map((c) => copyHTML(c, dir)).join('');
+  if (tag === 'button') return `[${inner}]`;
+  if (tag === 'span') return ` (${inner})`;
+  if (!COPY_TAGS.includes(tag)) return inner;
+  if (tag === 'br') return '<br>';
+  const own = tag === 'table' ? ` border="1" cellpadding="4" cellspacing="0" dir="${dir}"` : '';
+  return `<${tag}${own}>${inner}</${tag}>`;
+}
+
+// copyReply puts both forms on the clipboard, with the sources of an answer.
+async function copyReply(node, text, citations) {
+  const dir = answerDirection(text);
+  const sources = (citations || []).map((c) => `[${c.n}] ${c.title}, ${c.locator}`);
+  const list = sources.length ? `<h3>${escapeHTML(t('sources'))}</h3>${sources.map((s) => `<p>${escapeHTML(s)}</p>`).join('')}` : '';
+  const html = `<meta charset="utf-8"><div dir="${dir}">${copyHTML(node, dir)}${list}</div>`;
+  // Plain text keeps the "check this" mark too.
+  const marked = (citations || []).filter((c) => c.warning).reduce((s, c) => s.replaceAll(`[${c.n}]`, `[${c.n}] (${t('check')})`), text);
+  const plain = sources.length ? `${marked}\n\n${t('sources')}\n${sources.join('\n')}` : text;
+  if (typeof ClipboardItem === 'undefined') {
+    await navigator.clipboard.writeText(plain);
+  } else {
+    await navigator.clipboard.write([new ClipboardItem({
+      'text/html': new Blob([html], { type: 'text/html' }),
+      'text/plain': new Blob([plain], { type: 'text/plain' }),
+    })]);
+  }
+  toast(t('copied'));
+}
+
 function replyNode(turn) {
   switch (turn.status) {
     case 'not_found':
@@ -462,8 +502,9 @@ function replyNode(turn) {
       return h('div', { class: 'panel error', role: 'alert' }, user('div', turnError(turn.error)));
     default: {
       const node = markdown(turn.answer, turn.citations, answerDirection(turn.answer));
-      if (turn.removed) node.append(h('p', { class: 'muted small' }, t('removed', { n: turn.removed })));
-      return node;
+      const box = h('div', null, node, btn(t('copy'), () => copyReply(node, turn.answer, turn.citations), 'copy'));
+      if (turn.removed) box.append(h('p', { class: 'muted small' }, t('removed', { n: turn.removed })));
+      return box;
     }
   }
 }
@@ -762,12 +803,15 @@ async function viewReport(view, p) {
   const days = h('input', { type: 'number', min: '1', max: '365', value: '7' });
   const out = h('div');
   const link = h('a', { class: 'button', download: '' }, t('download'));
+  let shown = null;
+  const copy = btn(t('copy'), () => shown && copyReply(shown.node, shown.md, []));
   const show = async () => {
     const n = Math.min(365, Math.max(1, Number(days.value) || 7));
     const url = `/api/projects/${p.id}/report?days=${n}`;
     link.href = url;
     const md = await api('GET', url);
-    out.replaceChildren(markdown(md, []));
+    shown = { md, node: markdown(md, []) };
+    out.replaceChildren(shown.node);
   };
   // The browser offers the page title as the file name of a saved PDF.
   const pdf = btn(t('savePDF'), async () => {
@@ -780,7 +824,7 @@ async function viewReport(view, p) {
   view.show(
     h('div', { class: 'head' }, h('h1', null, t('report')),
       h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); run(null, show); } },
-        h('label', { class: 'row' }, t('days'), days), h('button', { type: 'submit' }, t('preview')), pdf, link)),
+        h('label', { class: 'row' }, t('days'), days), h('button', { type: 'submit' }, t('preview')), copy, pdf, link)),
     h('p', { class: 'muted' }, t('reportIntro')), h('div', { class: 'panel report-page' }, out));
   await show();
 }

@@ -6,6 +6,9 @@ Version 0.3.2 (26 December 2026)
 - "Save as PDF" on the report page (the browser's print window). The report spells out 10 health reasons, then says how many more.
 - Tried on the Mac with 310 files and 120 records, Arabic report printed with headless Chrome. Not tried: the button itself, Safari, Edge, Windows.
 
+Version 0.3.3 (26 December 2026; 0.3.2 was tagged but never published)
+- "Copy" on the report page and under each answer: rich text for Word, with the sources of an answer. Checked with a stubbed clipboard; a real paste into Word is not tried.
+
 Done
 - Requirements, research, architecture (PM agent); knowledge base and fix round (Codex Sol); application and dashboard (Claude Sonnet); cross-review of 20 findings (Codex Sol).
 - `go vet` for macOS and Windows, all Go tests, three builds of 13 to 14 MB.

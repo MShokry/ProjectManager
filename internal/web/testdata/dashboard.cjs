@@ -346,3 +346,14 @@ test('the new screens render in both languages with every label translated', asy
     assert.deepEqual([...missing], []);
   }
 });
+
+test('copy keeps tables, sources and the check mark', async () => {
+  const { context, run } = dashboard();
+  let plain = '';
+  context.navigator = { clipboard: { writeText: async (s) => { plain = s; } } };
+  context.citations = [{ n: 1, title: 'Minutes', locator: 'p.2', warning: true }];
+  await run("copyReply(markdown('A <b> [1]', citations), 'A <b> [1]', citations)");
+  assert.equal(plain, 'A <b> [1] (Check)\n\nSources\n[1] Minutes, p.2');
+  const html = run("copyHTML(markdown('| x |\\n|---|\\n| <i> |', []), 'ltr')");
+  assert.match(html, /<table border="1"[^>]*>.*<td>&lt;i&gt;<\/td>/);
+});
