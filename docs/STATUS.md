@@ -44,3 +44,10 @@ Measured
 Not done
 - Windows, a real phone, PDF contracts of many pages, bad scans.
 - "Next" in REQUIREMENTS-V2.md: amendment review, import of schedule, risk and budget files, meeting brief, client report, trend and cost charts.
+
+## E-mail helper, in 0.3.4 for Windows only (26 December 2026)
+
+- `gofmt`, `go vet` (Mac and Windows) and `go test ./...` pass.
+- Tried with real Claude in Chromium on an invented Arabic thread of 3 messages against an invented contract: found the unsigned extra chiller, the payment effect, the planted instruction, the later cancellation and the new drawing date; answered one question correctly. About 0.04 USD for the thread.
+- The trial found one fault, fixed with a test: a cancellation that named a record ref was dropped by the number check.
+- Not tried: real Gmail or Outlook, the side panel in Chrome, Windows.

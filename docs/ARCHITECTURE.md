@@ -809,3 +809,12 @@ The screens start setup with `agent.Manager.StartSetup(ctx, pid, docIDs)` and `R
 ### Questions and the answer check
 
 Prompt version 6: all calculations go in one `calc` call; a turn is limited to 20 steps, and the limit is the error `max_turns`. `calc` refuses a number with a scale word, in accounting brackets or malformed, and an offset whose unit the cited text does not state. In the answer check a short bold line that states something needs its own ref; a short yes/no opening ("No, not yet.") is kept when the next sentence of the same block is cited; table headers stay while a row stays; unpaired `**` is removed.
+
+## 15. E-mail helper (browser extension)
+
+- `internal/extension`: the MV3 files, embedded and unpacked to `<data>/extension` at start. Fixed id from the manifest key.
+- `internal/mail`: cleaning, sentence numbers, prompts, checks of the agent's JSON, message days. No network, no agent.
+- `internal/server` (`extension.go`, `mailthread.go`): routes `/ext/*`, POST only, the extension's Origin, bearer token from a one-time pairing code (5 minutes, 5 tries). The dashboard cookie does not work there and the token does not work under `/api/`. `/ext/hello` proves that pm holds the token before mail text is sent.
+- The agent runs through `agent.Manager.Plain`: no tools, no tool servers, one turn; a tool call stops the run.
+- Storage: one JSON row per thread in `settings`, key `project:N:mail:<id>`. No schema change. "Forget" deletes it.
+- Nothing enters the project without a click. An item without warnings becomes a record with the saved message as its source; with warnings, or as a change of an existing record, it waits as a proposal. Saved mail goes to `docs/Mail`, or to the project's notes when the documents folder is the user's own.

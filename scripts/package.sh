@@ -8,10 +8,12 @@ root=$PWD
 dir=${2:-dist/release/$version}
 mkdir -p "$dir"
 dir=$(cd "$dir" && pwd)
+made=0
 for pair in darwin-arm64:mac-apple darwin-amd64:mac-intel windows-amd64.exe:windows; do
     program=pm-${pair%%:*}
     name=ProjectManager-$version-${pair#*:}.zip
-    test -f "$dir/$program" || { echo "Missing $dir/$program" >&2; exit 1; }
+    test -f "$dir/$program" || continue # a system left out of this release
+    made=1
     work=$(mktemp -d)
     top=$work/ProjectManager
     mkdir -p "$top/cedar-tower" "$top/clinic"
@@ -25,3 +27,4 @@ for pair in darwin-arm64:mac-apple darwin-amd64:mac-intel windows-amd64.exe:wind
     cd "$root"
     echo "$dir/$name"
 done
+test "$made" = 1 || { echo "No program in $dir" >&2; exit 1; }

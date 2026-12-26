@@ -22,6 +22,7 @@ import (
 	"projectmanager/internal/agent"
 	"projectmanager/internal/core"
 	"projectmanager/internal/doctor"
+	"projectmanager/internal/extension"
 	"projectmanager/internal/ingest"
 	"projectmanager/internal/mcpserver"
 	"projectmanager/internal/ocr"
@@ -252,6 +253,10 @@ func serve(ctx context.Context, home string, args []string, out io.Writer) error
 		Home: home, ProjectsDir: filepath.Join(userHome, "ProjectManager"), UserHome: userHome,
 		PMPath: pmPath, Version: version, Token: token, Launch: rc.Launch, Updater: update.ServingClient(), Restart: func() { restart <- struct{}{} }})
 	app.SetPort(got)
+	// An installed extension gets the files of this version.
+	if err := extension.Unpack(filepath.Join(home, "extension")); err != nil {
+		log.Printf("write the browser extension: %v", err)
+	}
 	app.LoadUpdate(ctx)
 	web := app.HTTPServer()
 	served := make(chan error, 1)

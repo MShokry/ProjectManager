@@ -891,6 +891,24 @@ function updateSettings() {
     }) : h('div', { class: 'muted' }, t('updateDisabled')), result);
 }
 
+// The browser extension that reads the open e-mail thread.
+async function extensionPanel() {
+  const x = await api('GET', '/api/extension');
+  const out = h('div', { role: 'status' });
+  return panel(t('mailHelper'),
+    h('p', null, t('mailHelperAbout')),
+    h('ol', null, ['mailStep1', 'mailStep2', 'mailStep3'].map((key) => h('li', null, t(key)))),
+    h('p', null, user('code', x.folder, { dir: 'ltr' })),
+    h('p', null, badge(x.connected ? 'green' : 'gray', t(x.connected ? 'connected' : 'notConnected'))),
+    btn(t('openExtensionFolder'), async () => { await api('POST', '/api/extension/folder', {}); }),
+    btn(t('connectBrowser'), async () => {
+      const made = await api('POST', '/api/extension/pair', {});
+      out.replaceChildren(h('p', null, t('pairCode'), ' ', user('code', made.code, { dir: 'ltr' })));
+    }),
+    x.connected ? btn(t('disconnect'), async () => { await api('POST', '/api/extension/disconnect', {}); await render(); }) : null,
+    out);
+}
+
 function checksPanel() {
   const x = state.health;
   if (!x) return panel(t('checks'), empty('loading'));
@@ -1020,6 +1038,7 @@ function projectSettings(p) {
 async function viewSettings(view, p) {
   const usage = await usagePanel();
   const own = p ? await instructionsPanel(p) : null;
+  const mail = await extensionPanel();
   let archived = null;
   if (!p) {
     const hidden = state.projects.filter((x) => x.archived);
@@ -1029,7 +1048,7 @@ async function viewSettings(view, p) {
   }
   view.show(
     h('div', { class: 'head' }, p ? h('h1', null, t('settings'), ': ', h('bdi', null, p.name)) : h('h1', null, t('settings'))),
-    h('div', { class: 'grid' }, p ? projectSettings(p) : null, own, appSettings(), updateSettings(), checksPanel(), usage, archived));
+    h('div', { class: 'grid' }, p ? projectSettings(p) : null, own, appSettings(), updateSettings(), mail, checksPanel(), usage, archived));
 }
 
 // ---------- new project and first run ----------

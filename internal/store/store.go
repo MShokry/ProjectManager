@@ -530,6 +530,27 @@ func (d *DB) SetSetting(ctx context.Context, key, value string) error {
 	return err
 }
 
+func (d *DB) SettingsWithPrefix(ctx context.Context, prefix string) (map[string]string, error) {
+	rows, err := d.db.QueryContext(ctx, "SELECT key,value FROM settings WHERE substr(key,1,length(?1))=?1", prefix)
+	type pair struct{ k, v string }
+	all, err := collect(rows, err, func(r scanner) (p pair, err error) { err = r.Scan(&p.k, &p.v); return })
+	out := map[string]string{}
+	for _, p := range all {
+		out[p.k] = p.v
+	}
+	return out, err
+}
+
+func (d *DB) DeleteSetting(ctx context.Context, key string) error {
+	_, err := d.db.ExecContext(ctx, "DELETE FROM settings WHERE key=?", key)
+	return err
+}
+
+func (d *DB) DocumentChunks(ctx context.Context, projectID, documentID int64) ([]core.Chunk, error) {
+	rows, err := d.db.QueryContext(ctx, "SELECT "+chunkCols+" FROM chunks c JOIN documents d ON d.id=c.document_id WHERE c.project_id=? AND c.document_id=? ORDER BY c.ord", projectID, documentID)
+	return collect(rows, err, scanChunk)
+}
+
 func (d *DB) Backup(ctx context.Context, path string) error {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if os.IsExist(err) {

@@ -670,6 +670,29 @@ func (s *Store) Setting(_ context.Context, k string) (string, error) {
 	return s.settings[k], nil
 }
 
+func (s *Store) SettingsWithPrefix(_ context.Context, prefix string) (map[string]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]string{}
+	for k, v := range s.settings {
+		if strings.HasPrefix(k, prefix) {
+			out[k] = v
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) DeleteSetting(_ context.Context, k string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.settings, k)
+	return nil
+}
+
+func (s *Store) DocumentChunks(context.Context, int64, int64) ([]core.Chunk, error) {
+	return nil, nil
+}
+
 func (s *Store) SetSetting(_ context.Context, k, v string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "ProjectManager e-mail helper",
+  "version": "1.0",
+  "description": "Summarises the e-mail thread you have open, for one project, with the pm program on this computer.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5bWqMLCeQSnTnThqS98a2Ds/BxB3dF8HkqBKyyPRrD96755lclvyzAmxS5Hj4tID3dKbeAnJspKJiTkgKf/qnNMIqNVHzrCadwV4ngcNxcC8wUop2z4FQQ+C6HaBC47uKLqJbaNPSEpn2URWk6p0eIqMiIe7rhF+a1aSIen6UkaB2l2eao6u1xyjV7BXWvrYvno5ABEtEftR7q9R9MwH3gVEsnEIzScCTQLHiPBrEvODNtQzWpnedq2p+gn79eE06oP1/YF+Ol+2VjttMep9m28fLXdv+qYOnrScbRNqA14E7YHMTaK2F+rppHToWzWlpnUwFICJ4TMbEFG5ZLeVqQIDAQAB",
+  "permissions": ["sidePanel", "scripting", "storage", "activeTab"],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "https://mail.google.com/*",
+    "https://outlook.office.com/*",
+    "https://outlook.office365.com/*",
+    "https://outlook.live.com/*",
+    "https://outlook.cloud.microsoft/*"
+  ],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_title": "ProjectManager"},
+  "side_panel": {"default_path": "panel.html"},
+  "content_security_policy": {"extension_pages": "default-src 'self'; connect-src http://127.0.0.1:*"}
+}

@@ -363,6 +363,11 @@ type Store interface {
 	UsageByScope(ctx context.Context, since string) ([]Usage, error)
 	Setting(ctx context.Context, key string) (string, error) // "" if unset
 	SetSetting(ctx context.Context, key, value string) error
+	// SettingsWithPrefix returns the settings whose key starts with prefix.
+	SettingsWithPrefix(ctx context.Context, prefix string) (map[string]string, error)
+	DeleteSetting(ctx context.Context, key string) error
+	// DocumentChunks returns the text parts of one document, in order.
+	DocumentChunks(ctx context.Context, projectID, documentID int64) ([]Chunk, error)
 	Backup(ctx context.Context, path string) error // VACUUM INTO; ErrConflict if the file exists
 	Close() error
 }

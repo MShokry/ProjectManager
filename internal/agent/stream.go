@@ -69,6 +69,7 @@ type parser struct {
 	abort    func() // called when the run cannot succeed
 	buf      []byte
 	skipping bool // inside a line that is too long
+	noTools  bool // a run without tools: any tool call stops it
 }
 
 // Write splits the CLI output into lines.
@@ -107,7 +108,7 @@ func (p *parser) line(b []byte) {
 	}
 	switch e.Type {
 	case "system":
-		if e.Subtype != "init" {
+		if e.Subtype != "init" || p.noTools {
 			return
 		}
 		status := "missing"
@@ -142,6 +143,10 @@ func (p *parser) line(b []byte) {
 			return
 		}
 		for _, c := range blocks {
+			if c.Type == "tool_use" && p.noTools {
+				log.Printf("Claude tried a tool in a run without tools: %q", c.Name)
+				p.abort()
+			}
 			if c.Type == "tool_use" && p.activity != nil {
 				name, ok := strings.CutPrefix(c.Name, mcpserver.Prefix)
 				if ok && (slices.Contains(mcpserver.ToolNames(true), name) || slices.Contains(mcpserver.ToolNames(false), name)) {

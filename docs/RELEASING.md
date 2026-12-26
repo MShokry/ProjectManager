@@ -32,6 +32,11 @@ Go is not on PATH here. In every new terminal, first:
    Then look at the Releases page. For the first minute after that, "Check now" in the
    program can still answer 404.
 
+For Windows only, run step 2 as
+`PM_TARGETS=windows/amd64 scripts/release.sh VERSION NOTES_FILE`; the other steps do not change.
+Mac programs are then not offered the version, and "Check now" on a Mac says there is no download
+for this platform. The latest release then has no Mac zip, so point Mac users to an earlier one.
+
 By hand instead of step 5: Releases, Draft a new release, tag `v0.3.1`, drop in every file of
 `dist/release/0.3.1/`, publish as the latest release. The files `pm-*`, `manifest.json` and
 `manifest.json.sig` serve the updates; the zip files are for people.

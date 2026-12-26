@@ -13,6 +13,9 @@ cd "$(dirname "$0")/.."
 GO=${GO:-go}
 key=${PM_RELEASE_KEY:-"$HOME/.projectmanager-release/signing.key"}
 export CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local
+# PM_TARGETS=windows/amd64 makes a release for Windows only. Computers of a
+# system that is left out are not offered this version.
+targets=${PM_TARGETS:-darwin/arm64 darwin/amd64 windows/amd64}
 if [ -n "$(git status --porcelain)" ]; then
     echo "Commit the release source and release.json before building." >&2
     exit 1
@@ -33,7 +36,7 @@ if [ -e "$dir" ]; then
     exit 1
 fi
 stage=$(mktemp -d "dist/release/.build-XXXXXXXX")
-for target in darwin/arm64 darwin/amd64 windows/amd64; do
+for target in $targets; do
     os=${target%/*}
     arch=${target#*/}
     bin="$stage/pm-$os-$arch"
@@ -52,9 +55,9 @@ for target in darwin/arm64 darwin/amd64 windows/amd64; do
         "$PM_WINDOWS_SIGN" "$bin"
     fi
 done
-"$GO" run ./cmd/pmrelease manifest --version "$version" --notes "$notes" --dir "$stage" --key "$key"
+"$GO" run ./cmd/pmrelease manifest --version "$version" --notes "$notes" --dir "$stage" --targets "$targets" --key "$key"
 mv "$stage" "$dir"
 stage=
 repo=$(sed -n 's/.*"repo"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' internal/update/release.json)
 printf 'Upload these files to https://github.com/%s/releases/tag/v%s\n' "$repo" "$version"
-printf '%s\n' "$dir/pm-darwin-arm64" "$dir/pm-darwin-amd64" "$dir/pm-windows-amd64.exe" "$dir/manifest.json" "$dir/manifest.json.sig"
+ls "$dir"/pm-* "$dir"/manifest.json*

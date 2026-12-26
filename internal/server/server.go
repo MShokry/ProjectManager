@@ -66,7 +66,11 @@ type Server struct {
 	picking  sync.Mutex // held while a folder dialog is open
 	folderMu sync.Mutex // one change of the ignored folders at a time
 
+	mailMu sync.Mutex // one change of a stored e-mail thread at a time
+	itemMu sync.Mutex // one decision about an e-mail item at a time
+
 	mu       sync.Mutex
+	pair     pairing // guarded by mu
 	port     int
 	healthAt time.Time
 	health   agent.Health
@@ -270,6 +274,21 @@ func (s *Server) Handler() http.Handler {
 	handle("POST /api/chat/{scope}/reset", s.resetChat)
 	handle("GET /api/turns/{turn}/events", s.events)
 	handle("POST /api/turns/{turn}/cancel", s.cancelTurn)
+	handle("GET /api/extension", s.getExtension)
+	handle("POST /api/extension/pair", s.extensionPair)
+	handle("POST /api/extension/disconnect", s.extensionDisconnect)
+	handle("POST /api/extension/folder", s.extensionFolder)
+	handle("POST /ext/hello", s.extHello)
+	handle("POST /ext/pair", s.extPair)
+	handle("POST /ext/projects", s.extProjects)
+	handle("POST /ext/mail/thread", s.extThread)
+	handle("POST /ext/mail/read", s.extSummarise)
+	handle("POST /ext/mail/ask", s.extAsk)
+	handle("POST /ext/mail/item", s.extItem)
+	handle("POST /ext/mail/forget", s.extForget)
+	handle("POST /ext/mail/attachment", s.extAttachment)
+	handle("POST /ext/mail/eml", s.extEML)
+	handle("/ext/", func(http.ResponseWriter, *http.Request) error { return core.ErrNotFound })
 	handle("/api/", func(http.ResponseWriter, *http.Request) error { return core.ErrNotFound })
 
 	static, err := fs.Sub(web.Static, "static")
@@ -315,6 +334,32 @@ func (s *Server) secure(next http.Handler) http.Handler {
 		port := strconv.Itoa(s.listenPort())
 		if r.Host != "127.0.0.1:"+port && r.Host != "localhost:"+port {
 			writeError(w, &apiError{403, "forbidden", "unknown host"})
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/ext/") {
+			h.Set("Cache-Control", "no-store")
+			if err := s.extAllowed(r); err != nil {
+				writeError(w, err)
+				return
+			}
+			// The two file routes set their own limits.
+			switch r.URL.Path {
+			case "/ext/mail/attachment", "/ext/mail/eml":
+			case "/ext/mail/thread", "/ext/mail/read":
+				r.Body = http.MaxBytesReader(w, r.Body, maxThread)
+			default:
+				r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+			}
+			if !s.applying.TryRLock() {
+				writeError(w, conflict("an update is being installed"))
+				return
+			}
+			defer s.applying.RUnlock()
+			if s.restarting {
+				writeError(w, conflict("pm is restarting"))
+				return
+			}
+			next.ServeHTTP(w, r)
 			return
 		}
 		safe := r.Method == http.MethodGet || r.Method == http.MethodHead

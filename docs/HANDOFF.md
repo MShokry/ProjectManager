@@ -1,9 +1,9 @@
-# Handoff (26 December 2026, version 0.3.3)
+# Handoff (26 December 2026, version 0.3.4)
 
 State and measurements: [STATUS.md](STATUS.md). What to build next and why: [REQUIREMENTS-V2.md](REQUIREMENTS-V2.md), "Next", and [PM-REVIEW.md](PM-REVIEW.md). Contracts between packages: [ARCHITECTURE.md](ARCHITECTURE.md); section 14 is the newest and wins.
 
 ## Now
-The owner and a few friends try 0.3.3 (new: change the documents folder, leave subfolders unread, Save as PDF, Copy for Word; see STATUS.md). Waiting from the owner: a sample of the PDF shape; whether mail is Gmail or Outlook (mail is not to be built yet). Zip files are under Releases, guide in [TESTERS-AR.md](TESTERS-AR.md). Expect reports from Windows first: it has never run there (OCR script, folder dialog, Remote Control window, stopping a question, update). Ask for `doctor` output and `pm-log.txt`. `dist/dev` and `dist/ready` are old trial builds; ignore them.
+0.3.4, for Windows only, adds the e-mail helper (browser side panel for Chrome and Edge, [EXTENSION-PLAN.md](EXTENSION-PLAN.md), ARCHITECTURE section 15), released at the owner's request before any trial on real mail. Testers follow [TESTERS-AR.md](TESTERS-AR.md). Never tried: real Gmail and Outlook pages (the readers in `internal/extension/files/readers.js` rest on guessed selectors), the side panel itself and reading the open tab in real Chrome or Edge, anything on Windows. Expect reports there first; ask for `doctor` output and `pm-log.txt`. Mac users stay on 0.3.3; the owner tries the Mac from a local build. After the trials, delete old builds in `dist` to free space, but check `dist/share` first (it holds 0.3.0 zips).
 
 ## Next, in this order
 1. Fix what the trial finds, each with a test.

@@ -45,6 +45,7 @@ var (
 	errCancelled = errors.New("cancelled by the user")
 	errTimeout   = errors.New("timed out")
 	errMCP       = errors.New("tool server failed")
+	errTool      = errors.New("a run without tools used one")
 )
 
 // Config is what the manager needs.

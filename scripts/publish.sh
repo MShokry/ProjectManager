@@ -16,10 +16,17 @@ esac
 cd "$(dirname "$0")/.."
 dir=$PWD/dist/release/$version
 test -f "$notes"
-for f in manifest.json manifest.json.sig pm-darwin-arm64 pm-darwin-amd64 pm-windows-amd64.exe \
-    "ProjectManager-$version-mac-apple.zip" "ProjectManager-$version-mac-intel.zip" "ProjectManager-$version-windows.zip"; do
+for f in manifest.json manifest.json.sig; do
     test -f "$dir/$f" || { echo "Missing $dir/$f" >&2; exit 1; }
 done
+# Each program that was built needs its zip file.
+made=0
+for pair in darwin-arm64:mac-apple darwin-amd64:mac-intel windows-amd64.exe:windows; do
+    test -f "$dir/pm-${pair%%:*}" || continue
+    made=1
+    test -f "$dir/ProjectManager-$version-${pair#*:}.zip" || { echo "Missing the zip of ${pair#*:}" >&2; exit 1; }
+done
+test "$made" = 1 || { echo "No program in $dir" >&2; exit 1; }
 origin=$(git remote get-url origin)
 git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null || {
     echo "Push the tag first: git tag -a v$version -m \"ProjectManager $version\" && git push origin v$version" >&2

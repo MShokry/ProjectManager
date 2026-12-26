@@ -53,7 +53,7 @@ func TestKeygenAndSignedManifest(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := manifest("0.2.0", notes, dir, private, public); err != nil {
+	if err := manifest("0.2.0", notes, dir, allTargets, private, public); err != nil {
 		t.Fatal(err)
 	}
 	body, err := os.ReadFile(filepath.Join(dir, update.ManifestName))

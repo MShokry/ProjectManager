@@ -13,6 +13,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"projectmanager/internal/update"
@@ -38,11 +40,13 @@ func run(args []string) error {
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	key := flags.String("key", filepath.Join(home, ".projectmanager-release", "signing.key"), "private key file")
 	var version, notes, dir string
+	targets := allTargets
 	switch args[0] {
 	case "keygen":
 	case "manifest":
 		flags.StringVar(&notes, "notes", "", "release notes file")
 		flags.StringVar(&dir, "dir", "", "release asset folder")
+		flags.StringVar(&targets, "targets", allTargets, "systems of this release, as os/arch separated by spaces")
 		fallthrough
 	case "check":
 		flags.StringVar(&version, "version", "", "semantic version")
@@ -69,8 +73,10 @@ func run(args []string) error {
 	if notes == "" || dir == "" {
 		return errors.New("manifest requires --notes FILE and --dir DIR")
 	}
-	return manifest(version, notes, dir, private, public)
+	return manifest(version, notes, dir, targets, private, public)
 }
+
+const allTargets = "darwin/arm64 darwin/amd64 windows/amd64"
 
 func keygen(path string, config update.Config) error {
 	if _, err := os.Stat(configPath); err != nil {
@@ -153,15 +159,25 @@ func readNotes(path string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, update.MaxManifest+1))
 }
 
-func manifest(version, notesPath, dir string, key ed25519.PrivateKey, public ed25519.PublicKey) error {
+func manifest(version, notesPath, dir, targets string, key ed25519.PrivateKey, public ed25519.PublicKey) error {
 	notes, err := readNotes(notesPath)
 	if err != nil {
 		return err
 	}
 	m := update.Manifest{Version: version, Published: time.Now().UTC().Format(time.RFC3339), Notes: string(notes)}
-	for _, target := range []struct{ os, arch, suffix string }{
-		{"darwin", "arm64", ""}, {"darwin", "amd64", ""}, {"windows", "amd64", ".exe"},
-	} {
+	chosen := strings.Fields(targets)
+	if len(chosen) == 0 {
+		return errors.New("--targets names no system")
+	}
+	for _, t := range chosen {
+		if !slices.Contains(strings.Fields(allTargets), t) {
+			return fmt.Errorf("unknown target %q", t)
+		}
+		var target struct{ os, arch, suffix string }
+		target.os, target.arch, _ = strings.Cut(t, "/")
+		if target.os == "windows" {
+			target.suffix = ".exe"
+		}
 		name := "pm-" + target.os + "-" + target.arch + target.suffix
 		hash := sha256.New()
 		f, err := os.Open(filepath.Join(dir, name))

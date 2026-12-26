@@ -23,13 +23,21 @@ func (t *tail) Write(p []byte) (int, error) {
 
 // exec runs one CLI process and always leaves no child behind.
 func (m *Manager) exec(ctx context.Context, path string, args []string, dir, stdin string, activity func(Activity)) (outcome, error) {
+	return m.execMode(ctx, path, args, dir, stdin, activity, false)
+}
+
+func (m *Manager) execMode(ctx context.Context, path string, args []string, dir, stdin string, activity func(Activity), noTools bool) (outcome, error) {
 	ctx, abort := context.WithCancelCause(ctx)
 	defer abort(nil)
 	if ctx.Err() != nil {
 		return outcome{}, m.stopped(ctx)
 	}
 
-	p := &parser{activity: activity, abort: func() { abort(errMCP) }}
+	reason := errMCP
+	if noTools {
+		reason = errTool
+	}
+	p := &parser{activity: activity, abort: func() { abort(reason) }, noTools: noTools}
 	errOut := &tail{}
 	cmd := exec.Command(path, args...)
 	cmd.Dir = dir
@@ -112,6 +120,8 @@ func (m *Manager) stopped(ctx context.Context) error {
 	switch cause := context.Cause(ctx); {
 	case errors.Is(cause, errTimeout):
 		return &turnError{"timeout", fmt.Sprintf("The agent did not answer within %s.", m.cfg.Timeout), errTimeout}
+	case errors.Is(cause, errTool):
+		return &turnError{"cli", "The run was stopped: it tried to use a tool.", errTool}
 	case errors.Is(cause, errMCP):
 		return &turnError{"tools", "The PM tool server did not connect. Run `pm doctor`.", errMCP}
 	default:

@@ -138,6 +138,17 @@ func run(args []string) int {
 
 	q := c.Stdin
 	has := func(w string) bool { return strings.Contains(q, w) }
+	// A run without tool servers answers with FAKE_PLAIN.
+	if c.MCP == `{"mcpServers":{}}` {
+		emit(map[string]any{"type": "system", "subtype": "init", "mcp_servers": []any{}})
+		if os.Getenv("FAKE_PLAIN_TOOL") != "" {
+			emit(map[string]any{"type": "assistant", "message": map[string]any{"content": []any{
+				map[string]any{"type": "tool_use", "name": "Bash", "input": map[string]any{}}}}})
+			time.Sleep(10 * time.Second)
+		}
+		emit(map[string]any{"type": "result", "subtype": "success", "result": os.Getenv("FAKE_PLAIN"), "total_cost_usd": 0.02})
+		return 0
+	}
 	if has("lost") && resumed {
 		fmt.Fprintln(os.Stderr, "No conversation found with session ID: "+session)
 		return 1
